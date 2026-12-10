@@ -23,6 +23,9 @@ CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "60"))
 
 STATE_FILE = "sent_messages.json"
 
+# ================= نطاق المرسل الرسمي لـ Netflix =================
+NETFLIX_SENDER_PATTERN = re.compile(r"(?:@|[\w.-]+\.)netflix\.com\b", re.I)
+
 # ================= أنماط الفلترة =================
 BLOCKED_PATTERNS = [
     re.compile(r"change\s+your\s+email", re.I),
@@ -219,6 +222,10 @@ def send_telegram(chat_id: str, text: str) -> bool:
         return False
 
 
+def is_netflix_sender(from_addr: str) -> bool:
+    return bool(NETFLIX_SENDER_PATTERN.search(from_addr or ""))
+
+
 def process_once(sent_ids: set) -> None:
     mail = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT)
     try:
@@ -246,6 +253,10 @@ def process_once(sent_ids: set) -> None:
 
             subject = decode_mime_words(msg.get("Subject") or "")
             from_addr = decode_mime_words(msg.get("From") or "")
+
+            if not is_netflix_sender(from_addr):
+                continue
+
             headers_blob = "\n".join([
                 from_addr,
                 decode_mime_words(msg.get("To") or ""),
