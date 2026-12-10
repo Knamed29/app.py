@@ -1,0 +1,337 @@
+import imaplib
+import email
+from email.header import decode_header
+import os
+import re
+import time
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import urllib.request
+
+# ================= الإعدادات عبر متغيرات البيئة =================
+BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_هنا_TOKEN_البوت")
+GROUP_CHAT_ID = os.getenv("GROUP_CHAT_ID", "-1005853368633")
+PRIVATE_CHAT_ID = os.getenv("PRIVATE_CHAT_ID", "877080296")
+
+IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
+IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
+EMAIL_USER = os.getenv("EMAIL_USER", "your_email@example.com")
+EMAIL_PASS = os.getenv("EMAIL_PASS", "your_app_password_or_password")
+
+CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "60"))
+
+STATE_FILE = "sent_messages.json"
+
+# ================= أنماط الفلترة =================
+BLOCKED_PATTERNS = [
+    re.compile(r"change\s+your\s+email", re.I),
+    re.compile(r"email\s+change", re.I),
+    re.compile(r"adresse\s+(e-?mail|email)", re.I),
+    re.compile(r"changer\s+(votre\s+)?(adresse\s+)?(e-?mail|email)", re.I),
+    re.compile(r"cambiar\s+(tu\s+)?(correo|email)", re.I),
+    re.compile(r"alterar\s+(o\s+)?(e-?mail|email)", re.I),
+    re.compile(r"e-?mail[\s-]?(adresse\s+)?[a-zäöüß]*dern", re.I),
+    re.compile(r"cambia\s+(la\s+)?(tua\s+)?email", re.I),
+    re.compile(r"e-?posta\s+adresini\s+de[gğ]i[sş]tir", re.I),
+    re.compile(r"изменение\s+адреса\s+электронной\s+почты", re.I),
+    re.compile(r"تغيير\s+(البريد|الإيميل|الايميل)", re.I),
+]
+
+ALLOWED_PATTERNS = [
+    re.compile(r"sign[\s-]?in\s*(code)?", re.I),
+    re.compile(r"temporary\s*(code|access)", re.I),
+    re.compile(r"verification\s*code", re.I),
+    re.compile(r"login\s*code", re.I),
+    re.compile(r"one[\s-]?time\s*(code|passcode)", re.I),
+    re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
+    re.compile(r"c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n", re.I),
+    re.compile(r"c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
+    re.compile(r"hogar\s+con\s+netflix|actualizar\s+(la\s+)?ubicaci[oó]n\s+principal", re.I),
+    re.compile(r"c[oó]digo\s+de\s+acesso|c[oó]digo\s+tempor[aá]rio|resid[eê]ncia\s+netflix", re.I),
+    re.compile(r"code\s+de\s+connexion|code\s+temporaire|foyer", re.I),
+    re.compile(r"anmeldecode|tempor[aä]rer\s+code|haushalt", re.I),
+    re.compile(r"codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico", re.I),
+    re.compile(r"oturum\s+a[cç]ma\s+kodu|ge[cç]ici\s+kod|hane", re.I),
+    re.compile(r"رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة", re.I),
+    re.compile(r"код\s*(входа|подтверждения|доступа)|домохозяйство", re.I),
+    re.compile(r"ログインコード|一時コード|世帯", re.I),
+    re.compile(r"로그인\s*코드|임시\s*코드|가구", re.I),
+    re.compile(r"登录代码|临时代码|同住家庭", re.I),
+]
+
+HOUSEHOLD_PATTERN = re.compile(r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location", re.I)
+
+
+def load_sent_ids() -> set:
+    if not os.path.exists(STATE_FILE):
+        return set()
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return set(data if isinstance(data, list) else [])
+    except Exception:
+        return set()
+
+
+def save_sent_ids(sent_ids: set) -> None:
+    trimmed = list(sent_ids)[-2000:]
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(trimmed, f, ensure_ascii=False, indent=2)
+
+
+def decode_mime_words(s: str) -> str:
+    if not s:
+        return ""
+    parts = decode_header(s)
+    out = []
+    for content, enc in parts:
+        if isinstance(content, bytes):
+            try:
+                out.append(content.decode(enc or "utf-8", errors="replace"))
+            except LookupError:
+                out.append(content.decode("utf-8", errors="replace"))
+        else:
+            out.append(str(content))
+    return "".join(out)
+
+
+def extract_bodies(msg) -> tuple[str, str]:
+    plain_parts = []
+    html_parts = []
+
+    if msg.is_multipart():
+        for part in msg.walk():
+            ctype = part.get_content_type()
+            disp = str(part.get("Content-Disposition") or "").lower()
+            if "attachment" in disp:
+                continue
+            payload = part.get_payload(decode=True)
+            if payload is None:
+                continue
+            charset = part.get_content_charset() or "utf-8"
+            try:
+                text = payload.decode(charset, errors="replace")
+            except LookupError:
+                text = payload.decode("utf-8", errors="replace")
+
+            if ctype == "text/plain":
+                plain_parts.append(text)
+            elif ctype == "text/html":
+                html_parts.append(text)
+    else:
+        payload = msg.get_payload(decode=True)
+        if payload is not None:
+            charset = msg.get_content_charset() or "utf-8"
+            try:
+                text = payload.decode(charset, errors="replace")
+            except LookupError:
+                text = payload.decode("utf-8", errors="replace")
+            if msg.get_content_type() == "text/html":
+                html_parts.append(text)
+            else:
+                plain_parts.append(text)
+
+    return "\n".join(plain_parts), "\n".join(html_parts)
+
+
+def normalize_digits(text: str) -> str:
+    ar_map = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+    return text.translate(ar_map)
+
+
+def extract_code(subject: str, body: str, html_body: str) -> str:
+    stripped_html = re.sub(r"<[^>]+>", " ", html_body)
+    norm = normalize_digits(f"{subject}\n{body}\n{stripped_html}")
+
+    spaced = re.search(r"(?:^|[^\d])(\d(?:\s+\d){3,7})(?:[^\d]|$)", norm)
+    if spaced:
+        return re.sub(r"\s+", "", spaced.group(1))
+
+    compact = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm)
+    if compact:
+        return compact.group(1)
+
+    return ""
+
+
+def extract_account_email(headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
+    all_emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", f"{headers_text}\n{subject}\n{body}\n{html_body}")
+    my_lower = my_email.lower()
+
+    for cand in all_emails:
+        c_low = cand.lower()
+        if re.search(r"(hotmail|outlook|live|msn|kuku\.lu|instaddr|tapi\.re)", c_low) and c_low != my_lower:
+            return cand
+
+    for cand in all_emails:
+        c_low = cand.lower()
+        if c_low != my_lower and not re.search(r"netflix\.com$", c_low):
+            return cand
+
+    return all_emails[0] if all_emails else "غير معروف"
+
+
+def extract_netflix_link(full_content: str, is_household: bool) -> str:
+    raw_links = re.findall(r"https?://(?:[\w-]+\.)?netflix\.com/[^\s<>\")\]']+", full_content, re.I)
+    unique_links = []
+    for link in raw_links:
+        clean = re.sub(r"[.,;]+$", "", link)
+        if re.search(r"\[object", clean, re.I):
+            continue
+        if clean not in unique_links:
+            unique_links.append(clean)
+
+    if not unique_links:
+        return ""
+
+    if is_household:
+        for u in unique_links:
+            if re.search(r"update-primary-location|household|primary-location", u, re.I) and not re.search(r"password|reset", u, re.I):
+                return u
+        for u in unique_links:
+            if not re.search(r"password|reset", u, re.I):
+                return u
+    else:
+        for u in unique_links:
+            if re.search(r"password|reset|verify|signin|sign-in|login|code", u, re.I):
+                return u
+
+    return unique_links[0]
+
+
+def send_telegram(chat_id: str, text: str) -> bool:
+    if not chat_id:
+        return False
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    payload = json.dumps({
+        "chat_id": chat_id,
+        "text": text,
+        "disable_web_page_preview": True
+    }).encode("utf-8")
+
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return 200 <= resp.status < 300
+    except Exception as e:
+        print(f"فشل الإرسال إلى {chat_id}: {e}")
+        return False
+
+
+def process_once(sent_ids: set) -> None:
+    mail = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT)
+    try:
+        mail.login(EMAIL_USER, EMAIL_PASS)
+        mail.select("INBOX")
+
+        status, data = mail.search(None, "UNSEEN")
+        if status != "OK" or not data or not data[0]:
+            return
+
+        msg_nums = data[0].split()[-40:]
+        changed = False
+
+        for num in msg_nums:
+            status, msg_data = mail.fetch(num, "(RFC822)")
+            if status != "OK" or not msg_data or not msg_data[0]:
+                continue
+
+            raw_bytes = msg_data[0][1]
+            msg = email.message_from_bytes(raw_bytes)
+
+            msg_uid = (msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
+            if msg_uid in sent_ids:
+                continue
+
+            subject = decode_mime_words(msg.get("Subject") or "")
+            from_addr = decode_mime_words(msg.get("From") or "")
+            headers_blob = "\n".join([
+                from_addr,
+                decode_mime_words(msg.get("To") or ""),
+                decode_mime_words(msg.get("Reply-To") or ""),
+                decode_mime_words(msg.get("Delivered-To") or ""),
+                decode_mime_words(msg.get("X-Forwarded-To") or ""),
+                decode_mime_words(msg.get("X-Original-To") or ""),
+            ])
+
+            body, html_body = extract_bodies(msg)
+            combined_text = f"{subject}\n{body}"
+
+            if any(p.search(subject) or p.search(body) for p in BLOCKED_PATTERNS):
+                sent_ids.add(msg_uid)
+                changed = True
+                continue
+
+            if not any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
+                continue
+
+            full_content = f"{subject}\n{body}\n{html_body}"
+            is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
+            account_email = extract_account_email(headers_blob, subject, body, html_body, EMAIL_USER)
+            code = extract_code(subject, body, html_body)
+            link = extract_netflix_link(full_content, is_household)
+
+            code_line = f"\n🔑 الكود: {code}" if code else ""
+            link_line = f"\n🔗 الرابط:\n{link}" if link else ""
+
+            text = (
+                f"🎬 Netflix\n"
+                f"📧 الإيميل: {account_email}\n"
+                f"📌 {subject}"
+                f"{code_line}"
+                f"{link_line}"
+            )
+
+            sent_group = send_telegram(GROUP_CHAT_ID, text)
+            sent_private = send_telegram(PRIVATE_CHAT_ID, text)
+
+            if sent_group or sent_private:
+                sent_ids.add(msg_uid)
+                changed = True
+                mail.store(num, "+FLAGS", "\\Seen")
+
+        if changed:
+            save_sent_ids(sent_ids)
+
+    finally:
+        try:
+            mail.logout()
+        except Exception:
+            pass
+
+
+def worker_loop():
+    sent_ids = load_sent_ids()
+    print("بدأ تشغيل حلقة مراقبة أكواد Netflix بشكل مستمر 24/24...")
+    while True:
+        try:
+            process_once(sent_ids)
+        except Exception as e:
+            print(f"خطأ أثناء الفحص: {e}")
+        time.sleep(CHECK_INTERVAL_SEC)
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        return
+
+
+def main():
+    t = threading.Thread(target=worker_loop, daemon=True)
+    t.start()
+
+    port = int(os.getenv("PORT", "10000"))
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    print(f"خادم المراقبة يعمل على المنفذ {port}...")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
