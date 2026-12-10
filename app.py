@@ -23,8 +23,11 @@ CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "60"))
 
 STATE_FILE = "sent_messages.json"
 
-# ================= نطاق المرسل الرسمي لـ Netflix =================
-NETFLIX_SENDER_PATTERN = re.compile(r"(?:@|[\w.-]+\.)netflix\.com\b", re.I)
+# ================= نطاقات/مرسلون محظورون =================
+BLOCKED_SENDERS_PATTERN = re.compile(
+    r"(?:stream\.max\.com|surfshark\.com|samsung\.com|no-reply@google\.com)",
+    re.I,
+)
 
 # ================= أنماط الفلترة =================
 BLOCKED_PATTERNS = [
@@ -222,10 +225,6 @@ def send_telegram(chat_id: str, text: str) -> bool:
         return False
 
 
-def is_netflix_sender(from_addr: str) -> bool:
-    return bool(NETFLIX_SENDER_PATTERN.search(from_addr or ""))
-
-
 def process_once(sent_ids: set) -> None:
     mail = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT)
     try:
@@ -253,10 +252,6 @@ def process_once(sent_ids: set) -> None:
 
             subject = decode_mime_words(msg.get("Subject") or "")
             from_addr = decode_mime_words(msg.get("From") or "")
-
-            if not is_netflix_sender(from_addr):
-                continue
-
             headers_blob = "\n".join([
                 from_addr,
                 decode_mime_words(msg.get("To") or ""),
@@ -268,6 +263,11 @@ def process_once(sent_ids: set) -> None:
 
             body, html_body = extract_bodies(msg)
             combined_text = f"{subject}\n{body}"
+
+            if BLOCKED_SENDERS_PATTERN.search(f"{from_addr}\n{headers_blob}\n{combined_text}"):
+                sent_ids.add(msg_uid)
+                changed = True
+                continue
 
             if any(p.search(subject) or p.search(body) for p in BLOCKED_PATTERNS):
                 sent_ids.add(msg_uid)
