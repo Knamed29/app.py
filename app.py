@@ -34,49 +34,61 @@ BLOCKED_SENDERS_PATTERN = re.compile(
 )
 
 BLOCKED_PATTERNS = [
-    re.compile(r"change\s+your\s+email", re.I),
-    re.compile(r"email\s+change", re.I),
-    re.compile(r"adresse\s+(e-?mail|email)", re.I),
-    re.compile(r"changer\s+(votre\s+)?(adresse\s+)?(e-?mail|email)", re.I),
-    re.compile(r"cambiar\s+(tu\s+)?(correo|email)", re.I),
-    re.compile(r"alterar\s+(o\s+)?(e-?mail|email)", re.I),
-    re.compile(r"e-?mail[\s-]?(adresse\s+)?[a-zäöüß]*dern", re.I),
-    re.compile(r"cambia\s+(la\s+)?(tua\s+)?email", re.I),
-    re.compile(r"e-?posta\s+adresini\s+de[gğ]i[sş]tir", re.I),
-    re.compile(r"изменение\s+адреса\s+электронной\s+почты", re.I),
-    re.compile(r"تغيير\s+(البريد|الإيميل|الايميل)", re.I),
-    # منع إشعارات استخدام جهاز جديد وتأكيد المنزل بعد إتمامه
-    re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte", re.I),
-    re.compile(r"a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
+    # تغيير البريد الإلكتروني (متعدد اللغات)
+    re.compile(r"change\s+your\s+email|email\s+change", re.I),
+    re.compile(r"adresse\s+(e-?mail|email)|changer\s+(votre\s+)?(adresse\s+)?(e-?mail|email)", re.I),
+    re.compile(r"cambiar\s+(tu\s+)?(correo|email)|alterar\s+(o\s+)?(e-?mail|email)", re.I),
+    re.compile(r"e-?mail[\s-]?(adresse\s+)?[a-zäöüß]*dern|cambia\s+(la\s+)?(tua\s+)?email", re.I),
+    re.compile(r"e-?posta\s+adresini\s+de[gğ]i[sş]tir|zmiana\s+adresu\s+e-?mail", re.I),
+    re.compile(r"изменение\s+адреса\s+электронной\s+почты|تغيير\s+(البريد|الإيميل|الايميل)", re.I),
+    # إشعارات جهاز جديد أو تأكيد إتمام المنزل (متعدد اللغات)
+    re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
     re.compile(r"confirmation\s*:\s*votre\s+foyer\s+netflix\s+a\s+[ée]t[ée]\s+confirm[ée]", re.I),
-    re.compile(r"your\s+netflix\s+household\s+has\s+been\s+confirmed", re.I),
-    re.compile(r"تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
+    re.compile(r"your\s+netflix\s+household\s+has\s+been\s+confirmed|تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
+    re.compile(r"nowy\s+urz[aą]dzenie\s+korzysta\s+z\s+twojego\s+konta|gospodarstwo\s+domowe\s+netflix\s+zosta[lł]o\s+potwierdzone", re.I),
+    re.compile(r"ein\s+neues\s+ger[aä]t\s+verwendet\s+dein\s+konto|dein\s+netflix-haushalt\s+wurde\s+best[aä]tigt", re.I),
+    re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|se\s+confirm[oó]\s+tu\s+hogar\s+en\s+netflix", re.I),
 ]
 
 ALLOWED_PATTERNS = [
-    re.compile(r"sign[\s-]?in\s*(code)?", re.I),
-    re.compile(r"temporary\s*(code|access)", re.I),
-    re.compile(r"verification\s*code", re.I),
-    re.compile(r"login\s*code", re.I),
-    re.compile(r"one[\s-]?time\s*(code|passcode)", re.I),
+    # الإنجليزية
+    re.compile(r"sign[\s-]?in\s*(code)?|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
     re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
-    re.compile(r"c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n", re.I),
-    re.compile(r"c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
+    # الإسبانية
+    re.compile(r"c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
     re.compile(r"confirma\s+el\s+cambio|cambio\s+de\s+cuenta|cambio\s+en\s+la\s+informaci[oó]n|este\s+c[oó]digo", re.I),
     re.compile(r"hogar\s+con\s+netflix|actualizar\s+(la\s+)?ubicaci[oó]n\s+principal", re.I),
-    re.compile(r"c[oó]digo\s+de\s+acesso|c[oó]digo\s+tempor[aá]rio|resid[eê]ncia\s+netflix", re.I),
-    re.compile(r"code\s+de\s+connexion|code\s+temporaire|foyer", re.I),
-    re.compile(r"anmeldecode|tempor[aä]rer\s+code|haushalt", re.I),
-    re.compile(r"codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico", re.I),
-    re.compile(r"oturum\s+a[cç]ma\s+kodu|ge[cç]ici\s+kod|hane", re.I),
+    # البرتغالية
+    re.compile(r"c[oó]digo\s+de\s+acesso|c[oó]digo\s+tempor[aá]rio|resid[eê]ncia\s+netflix|atualizar\s+resid[eê]ncia\s+principal", re.I),
+    # الفرنسية
+    re.compile(r"code\s+de\s+connexion|code\s+temporaire|foyer|mettre\s+[àa]\s+jour\s+votre\s+foyer", re.I),
+    # الألمانية
+    re.compile(r"anmeldecode|tempor[aä]rer\s+code|haushalt|prim[aä]ren\s+standort\s+aktualisieren", re.I),
+    # الإيطالية
+    re.compile(r"codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico|aggiorna\s+la\s+posizione\s+principale", re.I),
+    # التركية
+    re.compile(r"oturum\s+a[cç]ma\s+kodu|ge[cç]ici\s+kod|hane|birincil\s+konumu\s+g[uü]ncelle", re.I),
+    # البولندية
+    re.compile(r"wprowad[zź]\s+ten\s+kod|aby\s+si[eę]\s+zalogowa[cć]|kod\s+logowania|kod\s+tymczasowy|gospodarstwo\s+domowe", re.I),
+    # الهولندية / السويدية / النرويجية / الدنماركية
+    re.compile(r"inlogcode|tijdelijke\s+code|huishouden|inloggingskode|midlertidig\s+kode|husstand|hush[aå]ll", re.I),
+    # الرومانية / التشيكية / المجرية / اليونانية
+    re.compile(r"cod\s+de\s+conectare|cod\s+temporar|locuin[tț][aă]|p[rř]ihlašovac[ií]\s+k[oó]d|do[cč]asn[yý]\s+k[oó]d|dom[aá]cnost", re.I),
+    re.compile(r"bejelentkez[eé]si\s+k[oó]d|ideiglenes\s+k[oó]d|h[aá]ztart[aá]s|κωδικός\s+σύνδεσης|προσωρινός\s+κωδικός|νοικοκυριό", re.I),
+    # الإندونيسية / الملايوية / الفيتنامية / التايلاندية
+    re.compile(r"kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน", re.I),
+    # العربية
     re.compile(r"رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة", re.I),
-    re.compile(r"код\s*(входа|подтверждения|доступа)|домохозяйство", re.I),
-    re.compile(r"ログインコード|一時コード|世帯", re.I),
-    re.compile(r"로그인\s*코드|임시\s*코드|가구", re.I),
-    re.compile(r"登录代码|临时代码|同住家庭", re.I),
+    # الروسية / الأوكرانية
+    re.compile(r"код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство", re.I),
+    # اليابانية / الكورية / الصينية
+    re.compile(r"ログインコード|一時コード|世帯|로그인\s*코드|임시\s*코드|가구|登录代码|臨時代碼|临时代码|同住家庭", re.I),
 ]
 
-HOUSEHOLD_PATTERN = re.compile(r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location", re.I)
+HOUSEHOLD_PATTERN = re.compile(
+    r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|gospodarstwo\s+domowe|haushalt|nucleo\s+domestico|hogar|resid[eê]ncia|hane|домохозяйство|世帯|가구|同住家庭",
+    re.I,
+)
 
 INVALID_CODE_YEARS = {"2023", "2024", "2025", "2026", "2027", "2028"}
 
@@ -237,7 +249,7 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
             return spaced_code
 
     kw_pattern = (
-        r"(?:code|c[oó]digo|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)"
+        r"(?:code|c[oó]digo|kod|codice|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)"
         r"[^\d\n]{0,60}(\d(?:\s*\d){3,7})"
     )
     for source in (norm_body, norm_html, norm_subject):
@@ -296,6 +308,15 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
                 return u
 
     return unique_links[0]
+
+
+def is_allowed_message(subject: str, body: str, full_content: str, code: str, link: str) -> bool:
+    if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
+        return True
+    # fallback ذكي للغات غير المذكورة: إذا كانت رسالة Netflix وتحتوي على كود متباعد أو رابط دخول/منزل
+    if re.search(r"netflix", full_content, re.I) and (code or link):
+        return True
+    return False
 
 
 def send_telegram(chat_id: str, text: str) -> bool:
@@ -367,20 +388,20 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
                 changed = True
                 continue
 
-            if not any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
-                continue
-
             full_content = f"{subject}\n{body}\n{html_body}"
             is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
-            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
             code = extract_code(subject, body, html_body)
+            link = extract_netflix_link(full_content, is_household)
+
+            if not is_allowed_message(subject, body, full_content, code, link):
+                continue
+
+            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             if is_duplicate_code(account_email, code, recent_codes):
                 sent_ids.add(msg_uid)
                 changed = True
                 continue
-
-            link = extract_netflix_link(full_content, is_household)
 
             code_line = f"\n🔑 الكود: {code}" if code else ""
             link_line = f"\n🔗 الرابط:\n{link}" if link else ""
