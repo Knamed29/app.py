@@ -307,7 +307,9 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
             return spaced_code
 
     kw_pattern = (
-        r"(?:code|c[oó]digo|kod|codice|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)"
+        r"(?:code|c[oó]digo|kod|codice|رمز|كود|sign[\s-]?in|verification|login|passcode|otp|tempor[aá]rio|مؤقت|"
+        r"connexion|anmeldung|anmeldecode|acceso|acesso|entrar|oturum|logowania|inlogcode|inloggingskode|κωδικός|"
+        r"kode|m[aã]|รหัส|код|コード|코드|代码|代碼)"
         r"[^\d\n]{0,120}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
     )
     for source in (norm_body, norm_html, norm_subject):
@@ -317,7 +319,9 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
                 return cand
 
     after_phrase = re.search(
-        r"(?:enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*code|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n)[^\d]{0,140}(\d{4,8})\b",
+        r"(?:enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*code|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|"
+        r"code\s+de\s+connexion|anmeldecode|codice\s+di\s+accesso|oturum\s+a[cç]ma\s+kodu|kod\s+logowania|"
+        r"رمز\s*الدخول|كود\s*الدخول|код\s*входа|ログインコード|로그인\s*코드|登录代码|臨時代碼)[^\d]{0,140}(\d{4,8})\b",
         f"{norm_body} {norm_html}",
         re.I,
     )
@@ -472,8 +476,13 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
 
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
-            sample_nums = re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", normalize_digits(clean_html_for_code(html_body) + " " + body))
-            print(f"[DEBUG] email={account_email} | subj={subject} | body_len={len(body)} | html_len={len(html_body)} | code={code or 'EMPTY'} | nums={sample_nums[:6]}")
+            cleaned_joined = normalize_digits(clean_html_for_code(html_body) + " " + body)
+            sample_nums = re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", cleaned_joined)
+            extra_info = ""
+            if not code:
+                compact_sample = re.sub(r"\s+", " ", cleaned_joined).strip()[:180]
+                extra_info = f" | sample_text={compact_sample!r}"
+            print(f"[DEBUG] email={account_email} | subj={subject} | body_len={len(body)} | html_len={len(html_body)} | code={code or 'EMPTY'} | nums={sample_nums[:6]}{extra_info}")
 
             if is_duplicate_code(account_email, code, recent_codes):
                 sent_ids.add(msg_uid)
