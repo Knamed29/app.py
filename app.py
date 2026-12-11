@@ -1,6 +1,8 @@
 import imaplib
 import email
 from email.header import decode_header
+import quopri
+import base64
 import html as html_lib
 import os
 import re
@@ -34,39 +36,56 @@ BLOCKED_SENDERS_PATTERN = re.compile(
 )
 
 BLOCKED_PATTERNS = [
+    # تغيير البريد الإلكتروني (متعدد اللغات)
     re.compile(r"change\s+your\s+email|email\s+change", re.I),
     re.compile(r"adresse\s+(e-?mail|email)|changer\s+(votre\s+)?(adresse\s+)?(e-?mail|email)", re.I),
     re.compile(r"cambiar\s+(tu\s+)?(correo|email)|alterar\s+(o\s+)?(e-?mail|email)", re.I),
     re.compile(r"e-?mail[\s-]?(adresse\s+)?[a-zäöüß]*dern|cambia\s+(la\s+)?(tua\s+)?email", re.I),
     re.compile(r"e-?posta\s+adresini\s+de[gğ]i[sş]tir|zmiana\s+adresu\s+e-?mail", re.I),
     re.compile(r"изменение\s+адреса\s+электронной\s+почты|تغيير\s+(البريد|الإيميل|الايميل)", re.I),
+    # إشعارات جهاز جديد أو تأكيد إتمام المنزل (متعدد اللغات)
     re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
     re.compile(r"confirmation\s*:\s*votre\s+foyer\s+netflix\s+a\s+[ée]t[ée]\s+confirm[ée]", re.I),
     re.compile(r"your\s+netflix\s+household\s+has\s+been\s+confirmed|تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
     re.compile(r"nowy\s+urz[aą]dzenie\s+korzysta\s+z\s+twojego\s+konta|gospodarstwo\s+domowe\s+netflix\s+zosta[lł]o\s+potwierdzone", re.I),
     re.compile(r"ein\s+neues\s+ger[aä]t\s+verwendet\s+dein\s+konto|dein\s+netflix-haushalt\s+wurde\s+best[aä]tigt", re.I),
     re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|se\s+confirm[oó]\s+tu\s+hogar\s+en\s+netflix", re.I),
+    # التذكيرات والإعلانات الترويجية للأفلام والمباريات والعروض
     re.compile(r"\breminder\s*:|\brappel\s*:|\brecordatorio\s*:|\blembrete\s*:|\berinnerung\s*:|\bpromemoria\s*:|\bprzypomnienie\s*:|\bتذكير\s*:", re.I),
 ]
 
 ALLOWED_PATTERNS = [
+    # الإنجليزية
     re.compile(r"sign[\s-]?in\s*(code|link)?|approve\s+sign[\s-]?in|requested\s+a\s+sign[\s-]?in|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
     re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
+    # الإسبانية
     re.compile(r"c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
     re.compile(r"confirma\s+el\s+cambio|cambio\s+de\s+cuenta|cambio\s+en\s+la\s+informaci[oó]n|este\s+c[oó]digo", re.I),
     re.compile(r"hogar\s+con\s+netflix|actualizar\s+(la\s+)?ubicaci[oó]n\s+principal", re.I),
+    # البرتغالية
     re.compile(r"c[oó]digo\s+de\s+acesso|c[oó]digo\s+tempor[aá]rio|resid[eê]ncia\s+netflix|atualizar\s+resid[eê]ncia\s+principal", re.I),
+    # الفرنسية
     re.compile(r"code\s+de\s+connexion|code\s+temporaire|foyer|mettre\s+[àa]\s+jour\s+votre\s+foyer|approuver\s+la\s+connexion", re.I),
+    # الألمانية
     re.compile(r"anmeldecode|tempor[aä]rer\s+code|haushalt|prim[aä]ren\s+standort\s+aktualisieren|anmeldung\s+best[aä]tigen", re.I),
+    # الإيطالية
     re.compile(r"codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico|aggiorna\s+la\s+posizione\s+principale|approva\s+l'accesso", re.I),
+    # التركية
     re.compile(r"oturum\s+a[cç]ma\s+kodu|ge[cç]ici\s+kod|hane|birincil\s+konumu\s+g[uü]ncelle", re.I),
+    # البولندية
     re.compile(r"wprowad[zź]\s+ten\s+kod|aby\s+si[eę]\s+zalogowa[cć]|kod\s+logowania|kod\s+tymczasowy|gospodarstwo\s+domowe", re.I),
+    # الهولندية / السويدية / النرويجية / الدنماركية
     re.compile(r"inlogcode|tijdelijke\s+code|huishouden|inloggingskode|midlertidig\s+kode|husstand|hush[aå]ll", re.I),
+    # الرومانية / التشيكية / المجرية / اليونانية
     re.compile(r"cod\s+de\s+conectare|cod\s+temporar|locuin[tț][aă]|p[rř]ihlašovac[ií]\s+k[oó]d|do[cč]asn[yý]\s+k[oó]d|dom[aá]cnost", re.I),
     re.compile(r"bejelentkez[eé]si\s+k[oó]d|ideiglenes\s+k[oó]d|h[aá]ztart[aá]s|κωδικός\s+σύνδεσης|προσωρινός\s+κωδικός|νοικοκυριό", re.I),
+    # الإندونيسية / الملايوية / الفيتنامية / التايلاندية
     re.compile(r"kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน", re.I),
+    # العربية
     re.compile(r"رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول", re.I),
+    # الروسية / الأوكرانية
     re.compile(r"код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство", re.I),
+    # اليابانية / الكورية / الصينية
     re.compile(r"ログインコード|一時コード|世帯|로그인\s*코드|임시\s*코드|가구|登录代码|臨時代碼|临时代码|同住家庭", re.I),
 ]
 
@@ -157,6 +176,40 @@ def decode_mime_words(s: str) -> str:
     return "".join(out)
 
 
+def decode_part_payload(part) -> str:
+    payload = part.get_payload(decode=True)
+    if payload is None:
+        raw = part.get_payload()
+        if isinstance(raw, str):
+            cte = str(part.get("Content-Transfer-Encoding") or "").lower()
+            try:
+                if "quoted-printable" in cte:
+                    payload = quopri.decodestring(raw.encode("utf-8", errors="replace"))
+                elif "base64" in cte:
+                    payload = base64.b64decode(raw, validate=False)
+                else:
+                    payload = raw.encode("utf-8", errors="replace")
+            except Exception:
+                payload = raw.encode("utf-8", errors="replace")
+        else:
+            return ""
+
+    charset = part.get_content_charset() or "utf-8"
+    try:
+        text = payload.decode(charset, errors="replace")
+    except LookupError:
+        text = payload.decode("utf-8", errors="replace")
+
+    if "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
+        try:
+            qp_decoded = quopri.decodestring(text.encode("utf-8", errors="replace")).decode(charset, errors="replace")
+            if qp_decoded:
+                text = qp_decoded
+        except Exception:
+            pass
+    return text
+
+
 def extract_bodies(msg) -> tuple[str, str]:
     plain_parts = []
     html_parts = []
@@ -167,27 +220,17 @@ def extract_bodies(msg) -> tuple[str, str]:
             disp = str(part.get("Content-Disposition") or "").lower()
             if "attachment" in disp:
                 continue
-            payload = part.get_payload(decode=True)
-            if payload is None:
+            text = decode_part_payload(part)
+            if not text:
                 continue
-            charset = part.get_content_charset() or "utf-8"
-            try:
-                text = payload.decode(charset, errors="replace")
-            except LookupError:
-                text = payload.decode("utf-8", errors="replace")
 
             if ctype == "text/plain":
                 plain_parts.append(text)
             elif ctype == "text/html":
                 html_parts.append(text)
     else:
-        payload = msg.get_payload(decode=True)
-        if payload is not None:
-            charset = msg.get_content_charset() or "utf-8"
-            try:
-                text = payload.decode(charset, errors="replace")
-            except LookupError:
-                text = payload.decode("utf-8", errors="replace")
+        text = decode_part_payload(msg)
+        if text:
             if msg.get_content_type() == "text/html":
                 html_parts.append(text)
             else:
@@ -206,7 +249,6 @@ def clean_html_for_code(html_body: str) -> str:
         return ""
     no_script_style = re.sub(r"<(?:style|script)[^>]*>.*?</(?:style|script)>", " ", html_body, flags=re.S | re.I)
     no_urls = re.sub(r"https?://\S+", " ", no_script_style)
-    # تحويل فواصل الكتل والخلايا والأسطر إلى مسافة واحدة حتى لا تفصل الأرقام المتباعدة
     block_spaced = re.sub(r"</?(?:br|p|div|tr|td|th|table|span|font|b|strong|center|li|ul|ol)[^>]*>", " ", no_urls, flags=re.I)
     stripped = re.sub(r"<[^>]+>", " ", block_spaced)
     unescaped = html_lib.unescape(stripped)
@@ -214,8 +256,7 @@ def clean_html_for_code(html_body: str) -> str:
 
 
 def find_spaced_code(text: str) -> str:
-    # يلتقط أرقاماً مفصولة بمسافات أو علامات فصل قصيرة مثل: 7 8 8 7 أو 6 7 5 5 1 8
-    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,6}\d){3,7})(?:[^\d]|$)", text):
+    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,8}\d){3,7})(?:[^\d]|$)", text):
         cand = re.sub(r"\D+", "", m.group(1))
         if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
             return cand
@@ -230,13 +271,11 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
     norm_body = normalize_digits(no_urls_body)
     norm_html = normalize_digits(stripped_html)
 
-    # 1) أولوية قصوى للأرقام المتباعدة مثل: 7 8 8 7
     for source in (norm_body, norm_html, norm_subject):
         spaced_code = find_spaced_code(source)
         if spaced_code:
             return spaced_code
 
-    # 2) البحث بعد عبارات الكود أو تسجيل الدخول أو التحقق
     kw_pattern = (
         r"(?:code|c[oó]digo|kod|codice|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)"
         r"[^\d\n]{0,80}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
@@ -247,7 +286,6 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
             if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
                 return cand
 
-    # 3) البحث في العنوان عن رقم من 4 إلى 8 خانات ليس سنة
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and subj_match.group(1) not in INVALID_CODE_YEARS:
         return subj_match.group(1)
@@ -390,6 +428,9 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
                 continue
 
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
+
+            sample_nums = re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", normalize_digits(clean_html_for_code(html_body) + " " + body))
+            print(f"[DEBUG] email={account_email} | subj={subject} | body_len={len(body)} | html_len={len(html_body)} | code={code or 'EMPTY'} | nums={sample_nums[:6]}")
 
             if is_duplicate_code(account_email, code, recent_codes):
                 sent_ids.add(msg_uid)
