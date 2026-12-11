@@ -71,7 +71,7 @@ BLOCKED_PATTERNS = [
     re.compile(r"your\s+netflix\s+household\s+has\s+been\s+confirmed|تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
     re.compile(r"nowy\s+urz[aą]dzenie\s+korzysta\s+z\s+twojego\s+konta|gospodarstwo\s+domowe\s+netflix\s+zosta[lł]o\s+potwierdzone", re.I),
     re.compile(r"ein\s+neues\s+ger[aä]t\s+verwendet\s+(?:dein|ihr)\s+konto|(?:best[aä]tigung\s*:\s*)?(?:dein|ihr)\s+netflix-haushalt\s+wurde\s+best[aä]tigt", re.I),
-    re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|se\s+confirm[oó]\s+tu\s+hogar\s+en\s+netflix", re.I),
+    re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|un\s+dispositivo\s+nuevo\s+est[aá]\s+usando\s+tu\s+cuenta|se\s+confirm[oó]\s+tu\s+hogar\s+en\s+netflix", re.I),
     re.compile(r"je\s+netflix-huishouden\s+is\s+bevestigd|ditt\s+netflix-hush[aå]ll\s+har\s+bekr[aä]ftats|din\s+netflix-husstand\s+er\s+bekreftet|din\s+netflix-husstand\s+er\s+bekr[aæ]ftet", re.I),
     re.compile(r"locuin[tț]a\s+ta\s+netflix\s+a\s+fost\s+confirmat[aă]|dom[aá]cnost\s+netflix\s+byla\s+potvrzena|netflix-h[aá]ztart[aá]sod\s+meger[oő]s[ií]tve|επιβεβαιώθηκε\s+το\s+νοικοκυριό", re.I),
     re.compile(r"rumah\s+tangga\s+netflix\s+anda\s+telah\s+dikonfirmasi|h[oộ]\s+gia\s+[đd][iì]nh\s+netflix\s+c[uủ]a\s+b[aạ]n\s+[đd][aã]\s+[đd][uư][oợ]c\s+x[aá]c\s+nh[aậ]n|ครัวเรือน\s*netflix\s*ของคุณได้รับการยืนยันแล้ว", re.I),
@@ -86,7 +86,7 @@ ALLOWED_PATTERNS = [
     re.compile(r"enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*(code|link)?|approve\s+sign[\s-]?in|requested\s+a\s+sign[\s-]?in|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
     re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
     # الإسبانية
-    re.compile(r"ingresa\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|introduce\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
+    re.compile(r"ingresa\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|introduce\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|escribe\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+de\s+verificaci[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
     re.compile(r"confirma\s+el\s+cambio|cambio\s+de\s+cuenta|cambio\s+en\s+la\s+informaci[oó]n|este\s+c[oó]digo", re.I),
     re.compile(r"hogar\s+con\s+netflix|actualizar\s+(la\s+)?ubicaci[oó]n\s+principal", re.I),
     # البرتغالية
@@ -285,15 +285,40 @@ def clean_html_for_code(html_body: str) -> str:
     return re.sub(r"[\xa0\u200b\u200c\u200d]+", " ", unescaped)
 
 
-def find_spaced_code(text: str) -> str:
+def collect_email_number_tokens(text: str) -> set[str]:
+    forbidden = set()
+    for addr in re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text or ""):
+        local_part = addr.split("@", 1)[0]
+        for num_seq in re.findall(r"\d{3,}", normalize_digits(local_part)):
+            forbidden.add(num_seq)
+    return forbidden
+
+
+def is_valid_code_candidate(cand: str, forbidden_nums: set[str]) -> bool:
+    if not cand or not (4 <= len(cand) <= 8):
+        return False
+    if cand in INVALID_CODE_YEARS:
+        return False
+    if cand in forbidden_nums:
+        return False
+    for bad in forbidden_nums:
+        if len(bad) >= 4 and (cand == bad or cand in bad or bad in cand):
+            return False
+    return True
+
+
+def find_spaced_code(text: str, forbidden_nums: set[str]) -> str:
     for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,20}\d){3,7})(?:[^\d]|$)", text):
         cand = re.sub(r"\D+", "", m.group(1))
-        if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
+        if is_valid_code_candidate(cand, forbidden_nums):
             return cand
     return ""
 
 
-def extract_code(subject: str, body: str, html_body: str) -> str:
+def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[str] | None = None) -> str:
+    if forbidden_nums is None:
+        forbidden_nums = set()
+
     no_urls_body = re.sub(r"[\xa0\u200b\u200c\u200d]+", " ", html_lib.unescape(re.sub(r"https?://\S+", " ", body or "")))
     stripped_html = clean_html_for_code(html_body or "")
 
@@ -302,7 +327,7 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
     norm_html = normalize_digits(stripped_html)
 
     for source in (norm_body, norm_html, norm_subject):
-        spaced_code = find_spaced_code(source)
+        spaced_code = find_spaced_code(source, forbidden_nums)
         if spaced_code:
             return spaced_code
 
@@ -315,21 +340,22 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
     for source in (norm_body, norm_html, norm_subject):
         for raw_cand in re.findall(kw_pattern, source, re.I):
             cand = re.sub(r"\D+", "", raw_cand)
-            if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
+            if is_valid_code_candidate(cand, forbidden_nums):
                 return cand
 
     after_phrase = re.search(
         r"(?:enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*code|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|"
+        r"escribe\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+verificaci[oó]n|"
         r"code\s+de\s+connexion|anmeldecode|codice\s+di\s+accesso|oturum\s+a[cç]ma\s+kodu|kod\s+logowania|"
         r"رمز\s*الدخول|كود\s*الدخول|код\s*входа|ログインコード|로그인\s*코드|登录代码|臨時代碼)[^\d]{0,140}(\d{4,8})\b",
         f"{norm_body} {norm_html}",
         re.I,
     )
-    if after_phrase and after_phrase.group(1) not in INVALID_CODE_YEARS:
+    if after_phrase and is_valid_code_candidate(after_phrase.group(1), forbidden_nums):
         return after_phrase.group(1)
 
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
-    if subj_match and subj_match.group(1) not in INVALID_CODE_YEARS:
+    if subj_match and is_valid_code_candidate(subj_match.group(1), forbidden_nums):
         return subj_match.group(1)
 
     return ""
@@ -467,8 +493,9 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
                 continue
 
             full_content = f"{subject}\n{body}\n{html_body}"
+            forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
             is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
-            code = extract_code(subject, body, html_body)
+            code = extract_code(subject, body, html_body, forbidden_nums)
             link = extract_netflix_link(full_content, is_household)
 
             if not is_allowed_message(subject, body, full_content, code, link):
@@ -477,7 +504,10 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             cleaned_joined = normalize_digits(clean_html_for_code(html_body) + " " + body)
-            sample_nums = re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", cleaned_joined)
+            sample_nums = [
+                n for n in re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", cleaned_joined)
+                if is_valid_code_candidate(n, forbidden_nums)
+            ]
             extra_info = ""
             if not code:
                 compact_sample = re.sub(r"\s+", " ", cleaned_joined).strip()[:180]
