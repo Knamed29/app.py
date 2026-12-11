@@ -1,6 +1,7 @@
 import imaplib
 import email
 from email.header import decode_header
+import html as html_lib
 import os
 import re
 import time
@@ -197,37 +198,52 @@ def normalize_digits(text: str) -> str:
 
 
 def clean_html_for_code(html_body: str) -> str:
+    if not html_body:
+        return ""
     no_script_style = re.sub(r"<(?:style|script)[^>]*>.*?</(?:style|script)>", " ", html_body, flags=re.S | re.I)
     no_urls = re.sub(r"https?://\S+", " ", no_script_style)
-    return re.sub(r"<[^>]+>", " ", no_urls)
+    # إزالة سمات الوسوم حتى لا تُلتقط أرقام مثل width="600" أو font-size="14"
+    no_tag_attrs = re.sub(r"<([a-zA-Z0-9]+)[^>]*>", r"<\1>", no_urls)
+    stripped = re.sub(r"<[^>]+>", " ", no_tag_attrs)
+    unescaped = html_lib.unescape(stripped)
+    return unescaped.replace("\u00a0", " ")
+
+
+def find_spaced_code(text: str) -> str:
+    # يلتقط أرقاماً متباعدة مثل: 8 5 2 4 (حتى لو فصلتها مسافات أو أسطر قصيرة)
+    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n]{1,4}\d){3,7})(?:[^\d]|$)", text):
+        cand = re.sub(r"\s+", "", m.group(1))
+        if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
+            return cand
+    return ""
 
 
 def extract_code(subject: str, body: str, html_body: str) -> str:
-    no_urls_body = re.sub(r"https?://\S+", " ", body)
-    stripped_html = clean_html_for_code(html_body)
+    no_urls_body = html_lib.unescape(re.sub(r"https?://\S+", " ", body or "")).replace("\u00a0", " ")
+    stripped_html = clean_html_for_code(html_body or "")
 
-    norm_subject = normalize_digits(subject)
+    norm_subject = normalize_digits(subject or "")
     norm_body = normalize_digits(no_urls_body)
     norm_html = normalize_digits(stripped_html)
-    norm_text = f"{norm_subject}\n{norm_body}\n{norm_html}"
 
-    # 1) أولوية للأرقام المتباعدة (مثل: 2 6 9 8)
+    # 1) أولوية قصوى للأرقام المتباعدة مثل: 8 5 2 4
     for source in (norm_body, norm_html, norm_subject):
-        spaced = re.search(r"(?:^|[^\d])(\d(?:\s+\d){3,7})(?:[^\d]|$)", source)
-        if spaced:
-            cand = re.sub(r"\s+", "", spaced.group(1))
-            if cand not in INVALID_CODE_YEARS:
+        spaced_code = find_spaced_code(source)
+        if spaced_code:
+            return spaced_code
+
+    # 2) البحث بعد كلمات مفتاحية دالة على الكود أو تسجيل الدخول
+    kw_pattern = (
+        r"(?:code|c[oó]digo|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)"
+        r"[^\d\n]{0,60}(\d(?:\s*\d){3,7})"
+    )
+    for source in (norm_body, norm_html, norm_subject):
+        for raw_cand in re.findall(kw_pattern, source, re.I):
+            cand = re.sub(r"\s+", "", raw_cand)
+            if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
                 return cand
 
-    # 2) البحث عن رقم بجانب كلمات مفتاحية تدل على الكود أو الدخول
-    kw_pattern = r"(?:code|c[oó]digo|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)[^\d\n]{0,45}(\d{4,8})"
-    for source in (norm_body, norm_html, norm_subject):
-        keyword_matches = re.findall(kw_pattern, source, re.I)
-        for cand in keyword_matches:
-            if cand not in INVALID_CODE_YEARS:
-                return cand
-
-    # 3) البحث في العنوان أولاً إن وجد رقم من 4 إلى 8 خانات
+    # 3) البحث في العنوان عن رقم من 4 إلى 8 خانات ليس سنة
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and subj_match.group(1) not in INVALID_CODE_YEARS:
         return subj_match.group(1)
