@@ -38,27 +38,45 @@ BLOCKED_SENDERS_PATTERN = re.compile(
 )
 
 BLOCKED_PATTERNS = [
-    # حظر رسائل إكمال التسجيل وروابط /val?nftoken=
+    # حظر رسائل إكمال التسجيل وروابط /val?nftoken= (متعدد اللغات)
     re.compile(r"netflix\.com/val\?[^\s]*nftoken=", re.I),
     re.compile(r"أوشكت\s+على\s+إكمال\s+عملية\s+التسجيل|اوشكت\s+على\s+إكمال\s+عملية\s+التسجيل|أوشكت\s+على\s+اكمال\s+عملية\s+التسجيل", re.I),
     re.compile(r"finish\s+signing\s+up|complete\s+your\s+sign[\s-]?up|almost\s+done\s+signing\s+up", re.I),
     re.compile(r"termina\s+de\s+registrarte|completa\s+tu\s+registro|termine\s+votre\s+inscription|finalisez\s+votre\s+inscription", re.I),
     re.compile(r"schlie[sß]e\s+deine\s+registrierung\s+ab|completa\s+la\s+registrazione|conclua\s+seu\s+cadastro|kayd[iı]n[iı]z[iı]\s+tamamlay[iı]n", re.I),
+    re.compile(r"voltooi\s+je\s+registratie|slutf[oö]r\s+din\s+registrering|fullf[oø]r\s+registreringen|fuldf[oø]r\s+din\s+registrering", re.I),
+    re.compile(r"finalizeaz[aă]\s+înregistrarea|dokon[cč]te\s+registraci|fejez[eé]je\s+be\s+a\s+regisztr[aá]ci[oó]t|ολοκληρώστε\s+την\s+εγγραφή", re.I),
+    re.compile(r"selesaikan\s+pendaftaran|hoàn\s+t[aấ]t\s+[đd][aă]ng\s+k[yý]|เสร็จสิ้นการสมัคร|завершите\s+регистрацию|завершіть\s+реєстрацію", re.I),
+    re.compile(r"登録を完了|가입\s*완료|完成注册|完成註冊", re.I),
+    # حظر إشعارات رمز PIN للملفات الشخصية (متعدد اللغات)
+    re.compile(r"protection\s+par\s+code\s+PIN|code\s+PIN\s+du\s+profil|profil(?:e)?[\s-]?PIN|PIN[\s-]?(?:protection|lock|activ[ée]+|gesetzt|aktualisiert|enabled|disabled|changed)", re.I),
+    re.compile(r"c[oó]digo\s+PIN\s+del\s+perfil|c[oó]digo\s+PIN\s+do\s+perfil|codice\s+PIN\s+del\s+profilo|رمز\s*PIN\s*(?:للملف|الملف)", re.I),
+    re.compile(r"profiel[\s-]?PIN|profil[\s-]?PIN[\s-]?(?:aktiverad|aktivert|aktiveret|beskyttelse|skydd)", re.I),
+    re.compile(r"cod\s+PIN\s+(?:pentru\s+)?profil|PIN[\s-]?kod\s+(?:pro\s+profil|a\s+profilhoz)|κωδικός\s+PIN\s+προφίλ", re.I),
+    re.compile(r"PIN\s+profil|m[aã]\s+PIN\s+h[oồ]\s+s[oơ]|รหัส\s*PIN\s*โปรไฟล์|PIN[\s-]?код\s+профиля|ПІН-код\s+профілю", re.I),
+    re.compile(r"プロフィール\s*PIN|프로필\s*PIN|个人资料\s*PIN|個人資料\s*PIN", re.I),
     # تغيير البريد الإلكتروني (متعدد اللغات)
     re.compile(r"change\s+your\s+email|email\s+change", re.I),
     re.compile(r"adresse\s+(e-?mail|email)|changer\s+(votre\s+)?(adresse\s+)?(e-?mail|email)", re.I),
     re.compile(r"cambiar\s+(tu\s+)?(correo|email)|alterar\s+(o\s+)?(e-?mail|email)", re.I),
     re.compile(r"e-?mail[\s-]?(adresse\s+)?[a-zäöüß]*dern|cambia\s+(la\s+)?(tua\s+)?email", re.I),
     re.compile(r"e-?posta\s+adresini\s+de[gğ]i[sş]tir|zmiana\s+adresu\s+e-?mail", re.I),
-    re.compile(r"изменение\s+адреса\s+электронной\s+почты|تغيير\s+(البريد|الإيميل|الايميل)", re.I),
+    re.compile(r"e-?mailadres\s+wijzigen|[aä]ndra\s+e-?postadress|endre\s+e-?postadresse|[aæ]ndr\s+e-?mailadresse|schimbarea\s+adresei\s+de\s+e-?mail|zm[eě]na\s+e-?mailov[eé]\s+adresy|e-?mail-c[ií]m\s+m[oó]dos[ií]t[aá]sa|αλλαγή\s+διεύθυνσης\s+email", re.I),
+    re.compile(r"ubah\s+alamat\s+email|thay\s+[đd][oổ]i\s+[đd][iị]a\s+ch[iỉ]\s+email|เปลี่ยนที่อยู่อีเมล|изменение\s+адреса\s+электронной\s+почты|зміна\s+адреси\s+електронної\s+пошти|تغيير\s+(البريد|الإيميل|الايميل)", re.I),
+    re.compile(r"メールアドレスの変更|이메일\s*주소\s*변경|更改电子邮件|更改電子郵件", re.I),
     # إشعارات جهاز جديد أو تأكيد إتمام المنزل (متعدد اللغات)
     re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
     re.compile(r"un\s+nuovo\s+dispositivo\s+(sta|stanno)\s+usando\s+il\s+tuo\s+account|nuovo\s+dispositivo", re.I),
     re.compile(r"confirmation\s*:\s*votre\s+foyer\s+netflix\s+a\s+[ée]t[ée]\s+confirm[ée]", re.I),
     re.compile(r"your\s+netflix\s+household\s+has\s+been\s+confirmed|تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
     re.compile(r"nowy\s+urz[aą]dzenie\s+korzysta\s+z\s+twojego\s+konta|gospodarstwo\s+domowe\s+netflix\s+zosta[lł]o\s+potwierdzone", re.I),
-    re.compile(r"ein\s+neues\s+ger[aä]t\s+verwendet\s+dein\s+konto|dein\s+netflix-haushalt\s+wurde\s+best[aä]tigt", re.I),
+    re.compile(r"ein\s+neues\s+ger[aä]t\s+verwendet\s+(?:dein|ihr)\s+konto|(?:best[aä]tigung\s*:\s*)?(?:dein|ihr)\s+netflix-haushalt\s+wurde\s+best[aä]tigt", re.I),
     re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|se\s+confirm[oó]\s+tu\s+hogar\s+en\s+netflix", re.I),
+    re.compile(r"je\s+netflix-huishouden\s+is\s+bevestigd|ditt\s+netflix-hush[aå]ll\s+har\s+bekr[aä]ftats|din\s+netflix-husstand\s+er\s+bekreftet|din\s+netflix-husstand\s+er\s+bekr[aæ]ftet", re.I),
+    re.compile(r"locuin[tț]a\s+ta\s+netflix\s+a\s+fost\s+confirmat[aă]|dom[aá]cnost\s+netflix\s+byla\s+potvrzena|netflix-h[aá]ztart[aá]sod\s+meger[oő]s[ií]tve|επιβεβαιώθηκε\s+το\s+νοικοκυριό", re.I),
+    re.compile(r"rumah\s+tangga\s+netflix\s+anda\s+telah\s+dikonfirmasi|h[oộ]\s+gia\s+[đd][iì]nh\s+netflix\s+c[uủ]a\s+b[aạ]n\s+[đd][aã]\s+[đd][uư][oợ]c\s+x[aá]c\s+nh[aậ]n|ครัวเรือน\s*netflix\s*ของคุณได้รับการยืนยันแล้ว", re.I),
+    re.compile(r"ваше\s+домохозяйство\s+netflix\s+подтверждено|ваше\s+домогосподарство\s+netflix\s+підтверджено", re.I),
+    re.compile(r"netflix世帯が確認されました|netflix\s*가구\s*확인이\s*완료되었습니다|您的\s*netflix\s*同住家庭已确认|您的\s*netflix\s*同住家庭已確認", re.I),
     # التذكيرات والإعلانات الترويجية للأفلام والمباريات والعروض
     re.compile(r"\breminder\s*:|\brappel\s*:|\brecordatorio\s*:|\blembrete\s*:|\berinnerung\s*:|\bpromemoria\s*:|\bprzypomnienie\s*:|\bتذكير\s*:", re.I),
 ]
@@ -298,7 +316,6 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
             if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
                 return cand
 
-    # التقاط رقم من 4 إلى 8 أرقام بعد عبارة "sign in" أو "code" في نفس المقطع النصي
     after_phrase = re.search(
         r"(?:enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*code|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n)[^\d]{0,140}(\d{4,8})\b",
         f"{norm_body} {norm_html}",
