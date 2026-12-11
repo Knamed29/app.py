@@ -9,7 +9,6 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import urllib.request
 
-# ================= الإعدادات عبر متغيرات البيئة =================
 BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_هنا_TOKEN_البوت")
 GROUP_CHAT_ID = os.getenv("GROUP_CHAT_ID", "-1005853368633")
 PRIVATE_CHAT_ID = os.getenv("PRIVATE_CHAT_ID", "877080296")
@@ -19,17 +18,20 @@ IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
 EMAIL_USER = os.getenv("EMAIL_USER", "your_email@example.com")
 EMAIL_PASS = os.getenv("EMAIL_PASS", "your_app_password_or_password")
 
-CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "60"))
+# صيغة الحسابات الإضافية: email1:pass1,email2:pass2
+EXTRA_MAIL_ACCOUNTS = os.getenv("EXTRA_MAIL_ACCOUNTS", "")
+EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com")
+EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
+CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "60"))
+CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "600"))
 STATE_FILE = "sent_messages.json"
 
-# ================= نطاقات/مرسلون محظورون =================
 BLOCKED_SENDERS_PATTERN = re.compile(
     r"(?:stream\.max\.com|surfshark\.com|samsung\.com|no-reply@google\.com)",
     re.I,
 )
 
-# ================= أنماط الفلترة =================
 BLOCKED_PATTERNS = [
     re.compile(r"change\s+your\s+email", re.I),
     re.compile(r"email\s+change", re.I),
@@ -68,22 +70,70 @@ ALLOWED_PATTERNS = [
 
 HOUSEHOLD_PATTERN = re.compile(r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location", re.I)
 
+INVALID_CODE_YEARS = {"2023", "2024", "2025", "2026", "2027", "2028"}
 
-def load_sent_ids() -> set:
+
+def get_accounts() -> list[tuple[str, str, str, int]]:
+    accounts = [(IMAP_HOST, IMAP_PORT, EMAIL_USER, EMAIL_PASS)]
+    if EXTRA_MAIL_ACCOUNTS.strip():
+        for item in EXTRA_MAIL_ACCOUNTS.split(","):
+            item = item.strip()
+            if ":" in item:
+                addr, pwd = item.split(":", 1)
+                addr, pwd = addr.strip(), pwd.strip()
+                if addr and pwd:
+                    accounts.append((EXTRA_IMAP_HOST, EXTRA_IMAP_PORT, addr, pwd))
+    return accounts
+
+
+def load_state() -> tuple[set, dict]:
     if not os.path.exists(STATE_FILE):
-        return set()
+        return set(), {}
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            return set(data if isinstance(data, list) else [])
+            if isinstance(data, list):
+                return set(data), {}
+            if isinstance(data, dict):
+                sent_ids = set(data.get("sent_ids", []))
+                recent_codes = data.get("recent_codes", {})
+                if not isinstance(recent_codes, dict):
+                    recent_codes = {}
+                return sent_ids, recent_codes
     except Exception:
-        return set()
+        pass
+    return set(), {}
 
 
-def save_sent_ids(sent_ids: set) -> None:
-    trimmed = list(sent_ids)[-2000:]
+def save_state(sent_ids: set, recent_codes: dict) -> None:
+    now = time.time()
+    cleaned_codes = {
+        k: ts for k, ts in recent_codes.items()
+        if isinstance(ts, (int, float)) and (now - ts) < max(CODE_COOLDOWN_SEC * 2, 3600)
+    }
+    payload = {
+        "sent_ids": list(sent_ids)[-2000:],
+        "recent_codes": cleaned_codes,
+    }
     with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(trimmed, f, ensure_ascii=False, indent=2)
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+
+
+def is_duplicate_code(account_email: str, code: str, recent_codes: dict) -> bool:
+    if not code or not account_email or account_email == "غير معروف":
+        return False
+    key = f"{account_email.lower()}:{code}"
+    last_ts = recent_codes.get(key)
+    if isinstance(last_ts, (int, float)) and (time.time() - last_ts) < CODE_COOLDOWN_SEC:
+        return True
+    return False
+
+
+def record_code(account_email: str, code: str, recent_codes: dict) -> None:
+    if not code or not account_email or account_email == "غير معروف":
+        return
+    key = f"{account_email.lower()}:{code}"
+    recent_codes[key] = time.time()
 
 
 def decode_mime_words(s: str) -> str:
@@ -147,7 +197,6 @@ def normalize_digits(text: str) -> str:
 
 
 def extract_code(subject: str, body: str, html_body: str) -> str:
-    # إزالة الروابط أولاً حتى لا تُلتقط أرقام من داخل الروابط أو المعرفات
     no_urls_body = re.sub(r"https?://\S+", " ", body)
     no_urls_html = re.sub(r"https?://\S+", " ", html_body)
     stripped_html = re.sub(r"<[^>]+>", " ", no_urls_html)
@@ -155,33 +204,26 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
     norm_subject = normalize_digits(subject)
     norm_text = normalize_digits(f"{subject}\n{no_urls_body}\n{stripped_html}")
 
-    # 1) أولوية للأرقام المتباعدة (مثل: 2 6 9 8)
     spaced = re.search(r"(?:^|[^\d])(\d(?:\s+\d){3,7})(?:[^\d]|$)", norm_text)
     if spaced:
-        return re.sub(r"\s+", "", spaced.group(1))
+        cand = re.sub(r"\s+", "", spaced.group(1))
+        if cand not in INVALID_CODE_YEARS:
+            return cand
 
-    # 2) البحث عن رقم بجانب كلمات مفتاحية تدل على الكود أو الدخول
     keyword_matches = re.findall(
         r"(?:code|c[oó]digo|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)[^\d\n]{0,40}(\d{4,8})",
         norm_text,
         re.I,
     )
     for cand in keyword_matches:
-        if cand != "2026":
+        if cand not in INVALID_CODE_YEARS:
             return cand
 
-    # 3) البحث في العنوان أولاً إن وجد رقم من 4 إلى 8 خانات
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
-    if subj_match and subj_match.group(1) != "2026":
+    if subj_match and subj_match.group(1) not in INVALID_CODE_YEARS:
         return subj_match.group(1)
 
-    # 4) احتياط: أول رقم من 4 إلى 8 خانات ليس سنة شائعة
-    all_codes = re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_text)
-    for cand in all_codes:
-        if cand not in {"2024", "2025", "2026", "2027"}:
-            return cand
-
-    return all_codes[0] if all_codes else ""
+    return ""
 
 
 def extract_account_email(headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
@@ -248,18 +290,18 @@ def send_telegram(chat_id: str, text: str) -> bool:
         return False
 
 
-def process_once(sent_ids: set) -> None:
-    mail = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT)
+def process_account(host: str, port: int, user: str, password: str, sent_ids: set, recent_codes: dict) -> bool:
+    mail = imaplib.IMAP4_SSL(host, port)
+    changed = False
     try:
-        mail.login(EMAIL_USER, EMAIL_PASS)
+        mail.login(user, password)
         mail.select("INBOX")
 
         status, data = mail.search(None, "UNSEEN")
         if status != "OK" or not data or not data[0]:
-            return
+            return False
 
         msg_nums = data[0].split()[-40:]
-        changed = False
 
         for num in msg_nums:
             status, msg_data = mail.fetch(num, "(RFC822)")
@@ -269,8 +311,9 @@ def process_once(sent_ids: set) -> None:
             raw_bytes = msg_data[0][1]
             msg = email.message_from_bytes(raw_bytes)
 
-            msg_uid = (msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
-            if msg_uid in sent_ids:
+            raw_uid = (msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
+            msg_uid = f"{user}:{raw_uid}"
+            if msg_uid in sent_ids or raw_uid in sent_ids:
                 continue
 
             subject = decode_mime_words(msg.get("Subject") or "")
@@ -302,8 +345,15 @@ def process_once(sent_ids: set) -> None:
 
             full_content = f"{subject}\n{body}\n{html_body}"
             is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
-            account_email = extract_account_email(headers_blob, subject, body, html_body, EMAIL_USER)
+            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
             code = extract_code(subject, body, html_body)
+
+            if is_duplicate_code(account_email, code, recent_codes):
+                sent_ids.add(msg_uid)
+                mail.store(num, "+FLAGS", "\\Seen")
+                changed = True
+                continue
+
             link = extract_netflix_link(full_content, is_household)
 
             code_line = f"\n🔑 الكود: {code}" if code else ""
@@ -322,12 +372,11 @@ def process_once(sent_ids: set) -> None:
 
             if sent_group or sent_private:
                 sent_ids.add(msg_uid)
+                record_code(account_email, code, recent_codes)
                 changed = True
                 mail.store(num, "+FLAGS", "\\Seen")
 
-        if changed:
-            save_sent_ids(sent_ids)
-
+        return changed
     finally:
         try:
             mail.logout()
@@ -335,12 +384,24 @@ def process_once(sent_ids: set) -> None:
             pass
 
 
+def process_once(sent_ids: set, recent_codes: dict) -> None:
+    any_changed = False
+    for host, port, user, password in get_accounts():
+        try:
+            if process_account(host, port, user, password, sent_ids, recent_codes):
+                any_changed = True
+        except Exception as e:
+            print(f"خطأ أثناء فحص الحساب {user}: {e}")
+    if any_changed:
+        save_state(sent_ids, recent_codes)
+
+
 def worker_loop():
-    sent_ids = load_sent_ids()
+    sent_ids, recent_codes = load_state()
     print("بدأ تشغيل حلقة مراقبة أكواد Netflix بشكل مستمر 24/24...")
     while True:
         try:
-            process_once(sent_ids)
+            process_once(sent_ids, recent_codes)
         except Exception as e:
             print(f"خطأ أثناء الفحص: {e}")
         time.sleep(CHECK_INTERVAL_SEC)
