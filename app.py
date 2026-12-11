@@ -225,9 +225,9 @@ def extract_bodies(msg) -> tuple[str, str]:
 
     if msg.is_multipart():
         for part in msg.walk():
-            ctype = part.get_content_type()
+            ctype = (part.get_content_type() or "").lower()
             disp = str(part.get("Content-Disposition") or "").lower()
-            if "attachment" in disp:
+            if "attachment" in disp or ctype.startswith("image/"):
                 continue
             text = decode_part_payload(part)
             if not text:
@@ -238,12 +238,14 @@ def extract_bodies(msg) -> tuple[str, str]:
             elif ctype == "text/html":
                 html_parts.append(text)
     else:
-        text = decode_part_payload(msg)
-        if text:
-            if msg.get_content_type() == "text/html":
-                html_parts.append(text)
-            else:
-                plain_parts.append(text)
+        ctype = (msg.get_content_type() or "").lower()
+        if not ctype.startswith("image/"):
+            text = decode_part_payload(msg)
+            if text:
+                if ctype == "text/html":
+                    html_parts.append(text)
+                else:
+                    plain_parts.append(text)
 
     return "\n".join(plain_parts), "\n".join(html_parts)
 
@@ -257,7 +259,8 @@ def clean_html_for_code(html_body: str) -> str:
     if not html_body:
         return ""
     no_script_style = re.sub(r"<(?:style|script)[^>]*>.*?</(?:style|script)>", " ", html_body, flags=re.S | re.I)
-    no_urls = re.sub(r"https?://\S+", " ", no_script_style)
+    no_img = re.sub(r"<img\b[^>]*/?>", " ", no_script_style, flags=re.I)
+    no_urls = re.sub(r"https?://\S+", " ", no_img)
     block_spaced = re.sub(r"</?(?:br|p|div|tr|td|th|table|span|font|b|strong|center|li|ul|ol)[^>]*>", " ", no_urls, flags=re.I)
     stripped = re.sub(r"<[^>]+>", " ", block_spaced)
     unescaped = html_lib.unescape(stripped)
@@ -265,7 +268,7 @@ def clean_html_for_code(html_body: str) -> str:
 
 
 def find_spaced_code(text: str) -> str:
-    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,8}\d){3,7})(?:[^\d]|$)", text):
+    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,12}\d){3,7})(?:[^\d]|$)", text):
         cand = re.sub(r"\D+", "", m.group(1))
         if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
             return cand
