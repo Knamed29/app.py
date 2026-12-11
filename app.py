@@ -45,6 +45,12 @@ BLOCKED_PATTERNS = [
     re.compile(r"e-?posta\s+adresini\s+de[gğ]i[sş]tir", re.I),
     re.compile(r"изменение\s+адреса\s+электронной\s+почты", re.I),
     re.compile(r"تغيير\s+(البريد|الإيميل|الايميل)", re.I),
+    # منع إشعارات استخدام جهاز جديد وتأكيد المنزل بعد إتمامه
+    re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte", re.I),
+    re.compile(r"a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
+    re.compile(r"confirmation\s*:\s*votre\s+foyer\s+netflix\s+a\s+[ée]t[ée]\s+confirm[ée]", re.I),
+    re.compile(r"your\s+netflix\s+household\s+has\s+been\s+confirmed", re.I),
+    re.compile(r"تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
 ]
 
 ALLOWED_PATTERNS = [
