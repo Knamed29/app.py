@@ -25,7 +25,6 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com")
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "30"))
-# 0 يعني إرسال كل رسالة جديدة فوراً في نفس الوقت دون حجب بسبب تكرار الكود
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 STATE_FILE = "sent_messages.json"
 
@@ -57,6 +56,7 @@ ALLOWED_PATTERNS = [
     re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
     re.compile(r"c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n", re.I),
     re.compile(r"c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
+    re.compile(r"confirma\s+el\s+cambio|cambio\s+de\s+cuenta|cambio\s+en\s+la\s+informaci[oó]n|este\s+c[oó]digo", re.I),
     re.compile(r"hogar\s+con\s+netflix|actualizar\s+(la\s+)?ubicaci[oó]n\s+principal", re.I),
     re.compile(r"c[oó]digo\s+de\s+acesso|c[oó]digo\s+tempor[aá]rio|resid[eê]ncia\s+netflix", re.I),
     re.compile(r"code\s+de\s+connexion|code\s+temporaire|foyer", re.I),
@@ -371,7 +371,6 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
 
             if is_duplicate_code(account_email, code, recent_codes):
                 sent_ids.add(msg_uid)
-                mail.store(num, "+FLAGS", "\\Seen")
                 changed = True
                 continue
 
@@ -395,7 +394,6 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
                 sent_ids.add(msg_uid)
                 record_code(account_email, code, recent_codes)
                 changed = True
-                mail.store(num, "+FLAGS", "\\Seen")
 
         return changed
     finally:
