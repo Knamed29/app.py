@@ -48,6 +48,8 @@ BLOCKED_PATTERNS = [
     re.compile(r"nowy\s+urz[aą]dzenie\s+korzysta\s+z\s+twojego\s+konta|gospodarstwo\s+domowe\s+netflix\s+zosta[lł]o\s+potwierdzone", re.I),
     re.compile(r"ein\s+neues\s+ger[aä]t\s+verwendet\s+dein\s+konto|dein\s+netflix-haushalt\s+wurde\s+best[aä]tigt", re.I),
     re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|se\s+confirm[oó]\s+tu\s+hogar\s+en\s+netflix", re.I),
+    # التذكيرات والإعلانات الترويجية للأفلام والمباريات والعروض
+    re.compile(r"\breminder\s*:|\brappel\s*:|\brecordatorio\s*:|\blembrete\s*:|\berinnerung\s*:|\bpromemoria\s*:|\bprzypomnienie\s*:|\bتذكير\s*:", re.I),
 ]
 
 ALLOWED_PATTERNS = [
@@ -313,9 +315,12 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
 def is_allowed_message(subject: str, body: str, full_content: str, code: str, link: str) -> bool:
     if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
         return True
-    # fallback ذكي للغات غير المذكورة: إذا كانت رسالة Netflix وتحتوي على كود متباعد أو رابط دخول/منزل
-    if re.search(r"netflix", full_content, re.I) and (code or link):
-        return True
+    # fallback ذكي للغات غير المذكورة: فقط إذا كان هناك كود واضح أو رابط دخول/تحقق/منزل وليس مجرد إعلان عرض
+    if re.search(r"netflix", full_content, re.I):
+        if code:
+            return True
+        if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household", link, re.I):
+            return True
     return False
 
 
