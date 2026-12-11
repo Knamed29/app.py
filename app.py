@@ -268,7 +268,7 @@ def clean_html_for_code(html_body: str) -> str:
 
 
 def find_spaced_code(text: str) -> str:
-    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,12}\d){3,7})(?:[^\d]|$)", text):
+    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,20}\d){3,7})(?:[^\d]|$)", text):
         cand = re.sub(r"\D+", "", m.group(1))
         if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
             return cand
@@ -290,13 +290,22 @@ def extract_code(subject: str, body: str, html_body: str) -> str:
 
     kw_pattern = (
         r"(?:code|c[oó]digo|kod|codice|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)"
-        r"[^\d\n]{0,80}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
+        r"[^\d\n]{0,120}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
     )
     for source in (norm_body, norm_html, norm_subject):
         for raw_cand in re.findall(kw_pattern, source, re.I):
             cand = re.sub(r"\D+", "", raw_cand)
             if 4 <= len(cand) <= 8 and cand not in INVALID_CODE_YEARS:
                 return cand
+
+    # التقاط رقم من 4 إلى 8 أرقام بعد عبارة "sign in" أو "code" في نفس المقطع النصي
+    after_phrase = re.search(
+        r"(?:enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*code|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n)[^\d]{0,140}(\d{4,8})\b",
+        f"{norm_body} {norm_html}",
+        re.I,
+    )
+    if after_phrase and after_phrase.group(1) not in INVALID_CODE_YEARS:
+        return after_phrase.group(1)
 
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and subj_match.group(1) not in INVALID_CODE_YEARS:
