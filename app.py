@@ -53,8 +53,8 @@ BLOCKED_PATTERNS = [
 ]
 
 ALLOWED_PATTERNS = [
-    # الإنجليزية
-    re.compile(r"sign[\s-]?in\s*(code)?|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
+    # الإنجليزية (بما فيها طلب الموافقة على تسجيل الدخول / sign-in link / approve sign-in)
+    re.compile(r"sign[\s-]?in\s*(code|link)?|approve\s+sign[\s-]?in|requested\s+a\s+sign[\s-]?in|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
     re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
     # الإسبانية
     re.compile(r"c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
@@ -63,11 +63,11 @@ ALLOWED_PATTERNS = [
     # البرتغالية
     re.compile(r"c[oó]digo\s+de\s+acesso|c[oó]digo\s+tempor[aá]rio|resid[eê]ncia\s+netflix|atualizar\s+resid[eê]ncia\s+principal", re.I),
     # الفرنسية
-    re.compile(r"code\s+de\s+connexion|code\s+temporaire|foyer|mettre\s+[àa]\s+jour\s+votre\s+foyer", re.I),
+    re.compile(r"code\s+de\s+connexion|code\s+temporaire|foyer|mettre\s+[àa]\s+jour\s+votre\s+foyer|approuver\s+la\s+connexion", re.I),
     # الألمانية
-    re.compile(r"anmeldecode|tempor[aä]rer\s+code|haushalt|prim[aä]ren\s+standort\s+aktualisieren", re.I),
+    re.compile(r"anmeldecode|tempor[aä]rer\s+code|haushalt|prim[aä]ren\s+standort\s+aktualisieren|anmeldung\s+best[aä]tigen", re.I),
     # الإيطالية
-    re.compile(r"codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico|aggiorna\s+la\s+posizione\s+principale", re.I),
+    re.compile(r"codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico|aggiorna\s+la\s+posizione\s+principale|approva\s+l'accesso", re.I),
     # التركية
     re.compile(r"oturum\s+a[cç]ma\s+kodu|ge[cç]ici\s+kod|hane|birincil\s+konumu\s+g[uü]ncelle", re.I),
     # البولندية
@@ -80,7 +80,7 @@ ALLOWED_PATTERNS = [
     # الإندونيسية / الملايوية / الفيتنامية / التايلاندية
     re.compile(r"kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน", re.I),
     # العربية
-    re.compile(r"رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة", re.I),
+    re.compile(r"رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول", re.I),
     # الروسية / الأوكرانية
     re.compile(r"код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство", re.I),
     # اليابانية / الكورية / الصينية
@@ -285,7 +285,8 @@ def extract_account_email(headers_text: str, subject: str, body: str, html_body:
 
 
 def extract_netflix_link(full_content: str, is_household: bool) -> str:
-    raw_links = re.findall(r"https?://(?:[\w-]+\.)?netflix\.com/[^\s<>\")\]']+", full_content, re.I)
+    unescaped_content = html_lib.unescape(full_content or "")
+    raw_links = re.findall(r"https?://(?:[\w-]+\.)?netflix\.com/[^\s<>\")\]']+", unescaped_content, re.I)
     unique_links = []
     for link in raw_links:
         clean = re.sub(r"[.,;]+$", "", link)
@@ -306,7 +307,7 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
                 return u
     else:
         for u in unique_links:
-            if re.search(r"password|reset|verify|signin|sign-in|login|code", u, re.I):
+            if re.search(r"password|reset|verify|signin|sign-in|login|code|approve|accountaccess", u, re.I):
                 return u
 
     return unique_links[0]
@@ -315,11 +316,10 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
 def is_allowed_message(subject: str, body: str, full_content: str, code: str, link: str) -> bool:
     if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
         return True
-    # fallback ذكي للغات غير المذكورة: فقط إذا كان هناك كود واضح أو رابط دخول/تحقق/منزل وليس مجرد إعلان عرض
     if re.search(r"netflix", full_content, re.I):
         if code:
             return True
-        if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household", link, re.I):
+        if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|approve", link, re.I):
             return True
     return False
 
