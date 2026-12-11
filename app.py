@@ -24,7 +24,7 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com")
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "60"))
-CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "600"))
+CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "15"))
 STATE_FILE = "sent_messages.json"
 
 BLOCKED_SENDERS_PATTERN = re.compile(
@@ -109,7 +109,7 @@ def save_state(sent_ids: set, recent_codes: dict) -> None:
     now = time.time()
     cleaned_codes = {
         k: ts for k, ts in recent_codes.items()
-        if isinstance(ts, (int, float)) and (now - ts) < max(CODE_COOLDOWN_SEC * 2, 3600)
+        if isinstance(ts, (int, float)) and (now - ts) < max(CODE_COOLDOWN_SEC * 2, 120)
     }
     payload = {
         "sent_ids": list(sent_ids)[-2000:],
@@ -120,7 +120,7 @@ def save_state(sent_ids: set, recent_codes: dict) -> None:
 
 
 def is_duplicate_code(account_email: str, code: str, recent_codes: dict) -> bool:
-    if not code or not account_email or account_email == "غير معروف":
+    if CODE_COOLDOWN_SEC <= 0 or not code or not account_email or account_email == "غير معروف":
         return False
     key = f"{account_email.lower()}:{code}"
     last_ts = recent_codes.get(key)
@@ -196,29 +196,38 @@ def normalize_digits(text: str) -> str:
     return text.translate(ar_map)
 
 
+def clean_html_for_code(html_body: str) -> str:
+    no_script_style = re.sub(r"<(?:style|script)[^>]*>.*?</(?:style|script)>", " ", html_body, flags=re.S | re.I)
+    no_urls = re.sub(r"https?://\S+", " ", no_script_style)
+    return re.sub(r"<[^>]+>", " ", no_urls)
+
+
 def extract_code(subject: str, body: str, html_body: str) -> str:
     no_urls_body = re.sub(r"https?://\S+", " ", body)
-    no_urls_html = re.sub(r"https?://\S+", " ", html_body)
-    stripped_html = re.sub(r"<[^>]+>", " ", no_urls_html)
+    stripped_html = clean_html_for_code(html_body)
 
     norm_subject = normalize_digits(subject)
-    norm_text = normalize_digits(f"{subject}\n{no_urls_body}\n{stripped_html}")
+    norm_body = normalize_digits(no_urls_body)
+    norm_html = normalize_digits(stripped_html)
+    norm_text = f"{norm_subject}\n{norm_body}\n{norm_html}"
 
-    spaced = re.search(r"(?:^|[^\d])(\d(?:\s+\d){3,7})(?:[^\d]|$)", norm_text)
-    if spaced:
-        cand = re.sub(r"\s+", "", spaced.group(1))
-        if cand not in INVALID_CODE_YEARS:
-            return cand
+    # 1) أولوية للأرقام المتباعدة (مثل: 2 6 9 8)
+    for source in (norm_body, norm_html, norm_subject):
+        spaced = re.search(r"(?:^|[^\d])(\d(?:\s+\d){3,7})(?:[^\d]|$)", source)
+        if spaced:
+            cand = re.sub(r"\s+", "", spaced.group(1))
+            if cand not in INVALID_CODE_YEARS:
+                return cand
 
-    keyword_matches = re.findall(
-        r"(?:code|c[oó]digo|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)[^\d\n]{0,40}(\d{4,8})",
-        norm_text,
-        re.I,
-    )
-    for cand in keyword_matches:
-        if cand not in INVALID_CODE_YEARS:
-            return cand
+    # 2) البحث عن رقم بجانب كلمات مفتاحية تدل على الكود أو الدخول
+    kw_pattern = r"(?:code|c[oó]digo|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)[^\d\n]{0,45}(\d{4,8})"
+    for source in (norm_body, norm_html, norm_subject):
+        keyword_matches = re.findall(kw_pattern, source, re.I)
+        for cand in keyword_matches:
+            if cand not in INVALID_CODE_YEARS:
+                return cand
 
+    # 3) البحث في العنوان أولاً إن وجد رقم من 4 إلى 8 خانات
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and subj_match.group(1) not in INVALID_CODE_YEARS:
         return subj_match.group(1)
