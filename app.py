@@ -38,6 +38,11 @@ BLOCKED_SENDERS_PATTERN = re.compile(
 )
 
 BLOCKED_PATTERNS = [
+    # حظر رسائل تعليق الحساب وتحديث الدفع (متعدد اللغات)
+    re.compile(r"account\s+on\s+hold|update\s+required\s*[–-]\s*netflix\s+account|simplemember/accountpayment|accountpayment|payment[\s_-]?method|update\s+your\s+payment", re.I),
+    re.compile(r"cuenta\s+suspendida|suspensi[oó]n\s+de\s+cuenta|actualizar\s+(?:tu\s+)?pago|compte\s+suspendu|mettre\s+[àa]\s+jour\s+votre\s+paiement", re.I),
+    re.compile(r"konto\s+(?:gesperrt|zur[uü]ckgestellt|pausiert)|zahlungsinformationen\s+aktualisieren|account\s+sospeso|aggiorna\s+(?:il\s+)?pagamento|conta\s+suspensa|atualizar\s+pagamento", re.I),
+    re.compile(r"تعليق\s+الحساب|الحساب\s+معل[قّ]|تحديث\s+طريقة\s+الدفع|تجديد\s+الدفع|приостановлен\s+аккаунт|обновите\s+способ\s+оплаты", re.I),
     # حظر رسائل إكمال التسجيل وروابط /val?nftoken= (متعدد اللغات)
     re.compile(r"netflix\.com/val\?[^\s]*nftoken=", re.I),
     re.compile(r"أوشكت\s+على\s+إكمال\s+عملية\s+التسجيل|اوشكت\s+على\s+إكمال\s+عملية\s+التسجيل|أوشكت\s+على\s+اكمال\s+عملية\s+التسجيل", re.I),
@@ -308,7 +313,7 @@ def is_valid_code_candidate(cand: str, forbidden_nums: set[str]) -> bool:
 
 
 def find_spaced_code(text: str, forbidden_nums: set[str]) -> str:
-    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,20}\d){3,7})(?:[^\d]|$)", text):
+    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,30}\d){3,7})(?:[^\d]|$)", text):
         cand = re.sub(r"\D+", "", m.group(1))
         if is_valid_code_candidate(cand, forbidden_nums):
             return cand
@@ -335,7 +340,7 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
         r"(?:code|c[oó]digo|kod|codice|رمز|كود|sign[\s-]?in|verification|login|passcode|otp|tempor[aá]rio|مؤقت|"
         r"connexion|anmeldung|anmeldecode|acceso|acesso|entrar|oturum|logowania|inlogcode|inloggingskode|κωδικός|"
         r"kode|m[aã]|รหัส|код|コード|코드|代码|代碼)"
-        r"[^\d\n]{0,120}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
+        r"[^\d\n]{0,160}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
     )
     for source in (norm_body, norm_html, norm_subject):
         for raw_cand in re.findall(kw_pattern, source, re.I):
@@ -347,7 +352,7 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
         r"(?:enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*code|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|"
         r"escribe\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+verificaci[oó]n|"
         r"code\s+de\s+connexion|anmeldecode|codice\s+di\s+accesso|oturum\s+a[cç]ma\s+kodu|kod\s+logowania|"
-        r"رمز\s*الدخول|كود\s*الدخول|код\s*входа|ログインコード|로그인\s*코드|登录代码|臨時代碼)[^\d]{0,140}(\d{4,8})\b",
+        r"رمز\s*الدخول|كود\s*الدخول|код\s*входа|ログインコード|로그인\s*코드|登录代码|臨時代碼)[^\d]{0,180}(\d{4,8})\b",
         f"{norm_body} {norm_html}",
         re.I,
     )
@@ -357,6 +362,12 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and is_valid_code_candidate(subj_match.group(1), forbidden_nums):
         return subj_match.group(1)
+
+    if re.search(r"^(?:fw|fwd)\s*:|code|c[oó]digo|kod|codice|رمز|كود|sign[\s-]?in|verification|login|kode|m[aã]|รหัส|код|コード|코드|代码|代碼", f"{norm_subject} {norm_body} {norm_html}", re.I):
+        for source in (norm_body, norm_html):
+            for cand in re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", source):
+                if is_valid_code_candidate(cand, forbidden_nums):
+                    return cand
 
     return ""
 
