@@ -410,6 +410,9 @@ def process_account(host: str, port: int, user: str, password: str, sent_ids: se
             body, html_body = extract_bodies(msg)
             combined_text = f"{subject}\n{body}"
 
+            if re.search(r"\bfw\s*:|netflix", f"{subject}\n{from_addr}\n{body}", re.I):
+                print(f"[TRACE] user={user} | from={from_addr} | subj={subject} | body_len={len(body)} | html_len={len(html_body)}")
+
             if BLOCKED_SENDERS_PATTERN.search(f"{from_addr}\n{headers_blob}\n{combined_text}"):
                 sent_ids.add(msg_uid)
                 changed = True
