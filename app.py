@@ -147,18 +147,41 @@ def normalize_digits(text: str) -> str:
 
 
 def extract_code(subject: str, body: str, html_body: str) -> str:
-    stripped_html = re.sub(r"<[^>]+>", " ", html_body)
-    norm = normalize_digits(f"{subject}\n{body}\n{stripped_html}")
+    # إزالة الروابط أولاً حتى لا تُلتقط أرقام من داخل الروابط أو المعرفات
+    no_urls_body = re.sub(r"https?://\S+", " ", body)
+    no_urls_html = re.sub(r"https?://\S+", " ", html_body)
+    stripped_html = re.sub(r"<[^>]+>", " ", no_urls_html)
 
-    spaced = re.search(r"(?:^|[^\d])(\d(?:\s+\d){3,7})(?:[^\d]|$)", norm)
+    norm_subject = normalize_digits(subject)
+    norm_text = normalize_digits(f"{subject}\n{no_urls_body}\n{stripped_html}")
+
+    # 1) أولوية للأرقام المتباعدة (مثل: 2 6 9 8)
+    spaced = re.search(r"(?:^|[^\d])(\d(?:\s+\d){3,7})(?:[^\d]|$)", norm_text)
     if spaced:
         return re.sub(r"\s+", "", spaced.group(1))
 
-    compact = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm)
-    if compact:
-        return compact.group(1)
+    # 2) البحث عن رقم بجانب كلمات مفتاحية تدل على الكود أو الدخول
+    keyword_matches = re.findall(
+        r"(?:code|c[oó]digo|رمز|sign[\s-]?in|verification|login|tempor[aá]rio|مؤقت)[^\d\n]{0,40}(\d{4,8})",
+        norm_text,
+        re.I,
+    )
+    for cand in keyword_matches:
+        if cand != "2026":
+            return cand
 
-    return ""
+    # 3) البحث في العنوان أولاً إن وجد رقم من 4 إلى 8 خانات
+    subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
+    if subj_match and subj_match.group(1) != "2026":
+        return subj_match.group(1)
+
+    # 4) احتياط: أول رقم من 4 إلى 8 خانات ليس سنة شائعة
+    all_codes = re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_text)
+    for cand in all_codes:
+        if cand not in {"2024", "2025", "2026", "2027"}:
+            return cand
+
+    return all_codes[0] if all_codes else ""
 
 
 def extract_account_email(headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
