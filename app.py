@@ -41,47 +41,13 @@ STATE_FILE = "sent_messages.json"
 
 IMAGE_EXTENSIONS_PATTERN = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$", re.I)
 
-# حظر صريح لأي رسالة أو كود يتعلق بتغيير أو تحديث البريد الإلكتروني (بجميع اللغات)
 EMAIL_CHANGE_BLOCK_PATTERN = re.compile(
     r"(?:"
-    r"change\s+(?:your\s+|my\s+|the\s+)?(?:e-?mail|email)(?:\s+address)?|"
-    r"(?:e-?mail|email)\s+(?:address\s+)?(?:change|update|verification\s+code|code)|"
-    r"update\s+(?:your\s+|my\s+|the\s+)?(?:e-?mail|email)(?:\s+address)?|"
-    r"new\s+(?:e-?mail|email)(?:\s+address)?|"
-    r"verify\s+(?:your\s+)?new\s+(?:e-?mail|email)|"
-    r"تغيير\s*(?:عنوان\s*)?(?:البريد(?:\s*الإلكتروني|\s*الالكتروني)?|الإيميل|الايميل)|"
-    r"تحديث\s*(?:عنوان\s*)?(?:البريد(?:\s*الإلكتروني|\s*الالكتروني)?|الإيميل|الايميل)|"
-    r"رمز\s*(?:تغيير|تحديث)\s*(?:البريد|الإيميل|الايميل)|"
-    r"البريد(?:\s*الإلكتروني|\s*الالكتروني)?\s*الجديد|"
-    r"cambiar\s+(?:tu\s+|mi\s+)?(?:direcci[oó]n\s+de\s+)?(?:correo(?:\s+electr[oó]nico)?|email)|"
-    r"actualizar\s+(?:tu\s+|mi\s+)?(?:correo(?:\s+electr[oó]nico)?|email)|"
-    r"nuevo\s+(?:correo(?:\s+electr[oó]nico)?|email)|"
-    r"changer\s+(?:votre\s+|mon\s+)?(?:adresse\s+)?(?:e-?mail|email)|"
-    r"modifier\s+(?:votre\s+|mon\s+)?(?:adresse\s+)?(?:e-?mail|email)|"
-    r"nouvelle\s+adresse\s+(?:e-?mail|email)|"
-    r"(?:e-?mail-adresse|email-adresse)\s+[äa]ndern|neue\s+(?:e-?mail-adresse|email-adresse)|"
-    r"modifica(?:re)?\s+(?:il\s+tuo\s+)?(?:indirizzo\s+)?(?:e-?mail|email)|nuovo\s+indirizzo\s+(?:e-?mail|email)|"
-    r"alterar\s+(?:o\s+seu\s+|seu\s+)?(?:e-?mail|email)|novo\s+(?:e-?mail|email)|"
-    r"(?:e-?posta|mail)\s+de[gğ]i[sş]ikli[gğ]i|yeni\s+(?:e-?posta|mail)|"
-    r"zmiana\s+adresu\s+(?:e-?mail|email)|nowy\s+adres\s+(?:e-?mail|email)|"
-    r"смена\s+(?:адреса\s+)?(?:электронной\s+почты|почты|e-?mail)|новый\s+e-?mail|"
-    r"メールアドレスの(?:変更|更新)|新しいメールアドレス|"
-    r"이메일\s*(?:주소\s*)?(?:변경|수정)|새\s*이메일|"
-    r"更改(?:电子)?邮箱|修改(?:电子)?邮箱|更新(?:电子)?邮箱|新(?:电子)?邮箱|更改(?:電子)?信箱|修改(?:電子)?信箱|更新(?:電子)?信箱"
-    r")",
-    re.I,
-)
-
-# حظر رسائل التوصيات والعروض الترويجية للأفلام والمسلسلات والرياضة
-PROMO_BLOCK_PATTERN = re.compile(
-    r"(?:"
-    r"hier\s+ist\s+etwas,\s+das\s+ihnen\s+gefallen\s+k[öo]nnte|meine\s+liste|\babspielen\b|"
-    r"something\s+you\s+might\s+like|my\s+list|watch\s+now|new\s+releases|trending\s+now|"
-    r"algo\s+que\s+te\s+podr[ií]a\s+gustar|mi\s+lista|ver\s+ahora|"
-    r"quelque\s+chose\s+qui\s+pourrait\s+vous\s+plaire|ma\s+liste|regarder|"
-    r"qualcosa\s+che\s+potrebbe\s+piacerti|la\s+mia\s+lista|guarda\s+ora|"
-    r"algo\s+que\s+voc[eê]\s+pode\s+gostar|minha\s+lista|assistir|"
-    r"قد\s+يعجبك|قائمتي|شاهد\s+الآن|أحدث\s+الأعمال|عروض\s+ترويجية"
+    r"change\s+(?:your\s+)?email|email\s+(?:address\s+)?change|update\s+(?:your\s+)?email|new\s+email\s+address|"
+    r"adresse\s+(?:e-?mail|email)|changer\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|modifier\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|"
+    r"cambiar\s+(?:tu\s+)?(?:direcci[oó]n\s+de\s+)?(?:correo|email)|alterar\s+(?:seu\s+)?(?:e-?mail|email)|"
+    r"modifica\s+(?:il\s+tuo\s+)?(?:indirizzo\s+)?email|e-?mail-adresse\s+[äa]ndern|"
+    r"تغيير\s*(?:عنوان\s*)?(?:البريد|الإيميل|الايميل)|تحديث\s*(?:عنوان\s*)?(?:البريد|الإيميل|الايميل)"
     r")",
     re.I,
 )
@@ -91,25 +57,19 @@ BLOCKED_SENDERS_PATTERN = re.compile(
     re.I,
 )
 
-BLOCKED_PATTERNS = [
-    # حظر العروض الترويجية والتوصيات
-    PROMO_BLOCK_PATTERN,
-    # حظر رسائل تعليق الحساب وتحديث الدفع
+# إعدادات الحظر لـ Netflix كما كانت في السابق
+NETFLIX_BLOCKED_PATTERNS = [
     re.compile(r"account\s+on\s+hold|update\s+required\s*[–-]\s*netflix\s+account|simplemember/accountpayment|accountpayment|payment[\s_-]?method|update\s+your\s+payment", re.I),
     re.compile(r"cuenta\s+suspendida|suspensi[oó]n\s+de\s+cuenta|actualizar\s+(?:tu\s+)?pago|compte\s+suspendu|mettre\s+[àa]\s+jour\s+votre\s+paiement", re.I),
     re.compile(r"konto\s+(?:gesperrt|zur[uü]ckgestellt|pausiert)|zahlungsinformationen\s+aktualisieren|account\s+sospeso|aggiorna\s+(?:il\s+)?pagamento|conta\s+suspensa|atualizar\s+pagamento", re.I),
     re.compile(r"تعليق\s+الحساب|الحساب\s+معل[قّ]|تحديث\s+طريقة\s+الدفع|تجديد\s+الدفع", re.I),
-    # حظر رسائل إكمال التسجيل وروابط /val?nftoken=
     re.compile(r"netflix\.com/val\?[^\s]*nftoken=", re.I),
     re.compile(r"أوشكت\s+على\s+إكمال\s+عملية\s+التسجيل|اوشكت\s+على\s+إكمال\s+عملية\s+التسجيل|أوشكت\s+على\s+اكمال\s+عملية\s+التسجيل", re.I),
     re.compile(r"finish\s+signing\s+up|complete\s+your\s+sign[\s-]?up|almost\s+done\s+signing\s+up", re.I),
     re.compile(r"termina\s+de\s+registrarte|completa\s+tu\s+registro|termine\s+votre\s+inscription|finalisez\s+votre\s+inscription", re.I),
-    # حظر إشعارات رمز PIN للملفات الشخصية
     re.compile(r"protection\s+par\s+code\s+PIN|code\s+PIN\s+du\s+profil|profil(?:e)?[\s-]?PIN|PIN[\s-]?(?:protection|lock|activ[ée]+|gesetzt|aktualisiert|enabled|disabled|changed)", re.I),
     re.compile(r"c[oó]digo\s+PIN\s+del\s+perfil|c[oó]digo\s+PIN\s+do\s+perfil|codice\s+PIN\s+del\s+profilo|رمز\s*PIN\s*(?:للملف|الملف)", re.I),
-    # حظر تغيير البريد الإلكتروني
     EMAIL_CHANGE_BLOCK_PATTERN,
-    # إشعارات جهاز جديد أو تأكيد المنزل
     re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
     re.compile(r"un\s+nuovo\s+dispositivo\s+(sta|stanno)\s+usando\s+il\s+tuo\s+account|nuovo\s+dispositivo", re.I),
     re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|un\s+dispositivo\s+nuevo\s+est[aá]\s+usando\s+tu\s+cuenta", re.I),
@@ -117,9 +77,10 @@ BLOCKED_PATTERNS = [
     re.compile(r"\breminder\s*:|\brappel\s*:|\brecordatorio\s*:|\bتذكير\s*:", re.I),
 ]
 
-ALLOWED_PATTERNS = [
+# إعدادات السماح لـ Netflix كما كانت في السابق
+NETFLIX_ALLOWED_PATTERNS = [
     re.compile(r"enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*(code|link)?|approve\s+sign[\s-]?in|requested\s+a\s+sign[\s-]?in|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
-    re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location|haushalt|reise-?code|haushaltsbest[äa]tigung|mit\s+diesem\s+code\s+verifizieren|auf\s+ihr\s+konto\s+zugreifen", re.I),
+    re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
     re.compile(r"ingresa\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|introduce\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|escribe\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+de\s+verificaci[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
     re.compile(r"digite\s+este\s+c[oó]digo\s+para\s+entrar|insira\s+este\s+c[oó]digo\s+para\s+entrar|saisissez\s+ce\s+code\s+pour\s+vous\s+connecter|code\s+de\s+connexion|code\s+de\s+v[ée]rification|code\s+[àa]\s+usage\s+unique", re.I),
     re.compile(r"gib\s+diesen\s+code\s+ein,\s*um\s+dich\s+anzumelden|anmeldecode|best[aä]tigungscode|einmalcode|inserisci\s+questo\s+codice\s+per\s+accedere|codice\s+di\s+accesso|codice\s+di\s+verifica|codice\s+monouso", re.I),
@@ -129,7 +90,7 @@ ALLOWED_PATTERNS = [
 ]
 
 HOUSEHOLD_PATTERN = re.compile(
-    r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|hogar|resid[eê]ncia|haushalt|nucleo\s+domestico|reise-?code",
+    r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|hogar|resid[eê]ncia|haushalt|nucleo\s+domestico",
     re.I,
 )
 
@@ -139,7 +100,6 @@ INVALID_CODE_YEARS = {"2023", "2024", "2025", "2026", "2027", "2028"}
 
 
 def get_accounts() -> list[tuple[str, str, int, str, str]]:
-    """يرجع قائمة بصيغة: (mode, host, port, user, password) حيث mode إما 'netflix' أو 'disney'."""
     accounts = []
 
     if EMAIL_USER and EMAIL_PASS and "your_email@" not in EMAIL_USER:
@@ -374,7 +334,7 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
         r"(?:code|c[oó]digo|kod|codice|senha|passwort|mot\s+de\s+passe|رمز|كود|باسورد|كلمة\s+المرور|"
         r"sign[\s-]?in|log[\s-]?in|verification|v[ée]rification|login|passcode|otp|one[\s-]?time|tempor[aá]rio|مؤقت|"
         r"inicio\s+de\s+sesi[oó]n|connexion|anmeldung|acceso|entrar|oturum|logowania|код|пароль|コード|코드|代码|密碼)"
-        r"[^\d\n]{0,120}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
+        r"[^\d\n]{0,80}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
     )
     for source in (norm_body, norm_html, norm_subject):
         for raw_cand in re.findall(kw_pattern, source, re.I):
@@ -416,13 +376,11 @@ def extract_account_email(headers_text: str, subject: str, body: str, html_body:
 
 def extract_netflix_link(full_content: str, is_household: bool) -> str:
     unescaped_content = html_lib.unescape(full_content or "")
-    # التقاط الروابط حتى لو كانت داخل علامات اقتباس أو ترميز HTML
-    raw_links = re.findall(r"https?://(?:[\w.-]+\.)?netflix\.com[^\s<>\")\]']*", unescaped_content, re.I)
+    raw_links = re.findall(r"https?://(?:[\w-]+\.)?netflix\.com/[^\s<>\")\]']+", unescaped_content, re.I)
     unique_links = []
     for link in raw_links:
-        clean = re.sub(r"[.,;\"']+.*$", "", link)
-        clean = re.sub(r"[.,;]+$", "", clean)
-        if not clean or re.search(r"\[object|unsubscribe|help\.netflix|privacy|terms|cookie", clean, re.I):
+        clean = re.sub(r"[.,;]+$", "", link)
+        if re.search(r"\[object", clean, re.I):
             continue
         if clean not in unique_links:
             unique_links.append(clean)
@@ -432,17 +390,14 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
 
     if is_household:
         for u in unique_links:
-            if re.search(r"update-primary-location|household|primary-location|travel|verify", u, re.I) and not re.search(r"password|reset", u, re.I):
+            if re.search(r"update-primary-location|household|primary-location", u, re.I) and not re.search(r"password|reset", u, re.I):
                 return u
         for u in unique_links:
             if not re.search(r"password|reset", u, re.I):
                 return u
     else:
         for u in unique_links:
-            if re.search(r"accountaccess|verify|signin|sign-in|login|code|approve|household|update-primary-location", u, re.I):
-                return u
-        for u in unique_links:
-            if not re.search(r"password|reset", u, re.I):
+            if re.search(r"password|reset|verify|signin|sign-in|login|code|approve|accountaccess", u, re.I):
                 return u
 
     return unique_links[0]
@@ -468,21 +423,17 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     if EMAIL_CHANGE_BLOCK_PATTERN.search(cleaned_all):
         return False
 
+    # إعدادات Disney+ الحالية
     if service == "disney":
         return bool(code)
 
-    if PROMO_BLOCK_PATTERN.search(cleaned_all):
-        return False
-
+    # إعدادات Netflix السابقة
+    if any(p.search(subject) or p.search(body) for p in NETFLIX_ALLOWED_PATTERNS):
+        return True
     if code:
         return True
-
-    if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|primary-location|approve|code", link, re.I):
+    if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|approve", link, re.I):
         return True
-
-    if any(p.search(subject) or p.search(body) or p.search(cleaned_all) for p in ALLOWED_PATTERNS):
-        return bool(code or link)
-
     return False
 
 
@@ -516,7 +467,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
         if status != "OK" or not data or not data[0]:
             return False
 
-        msg_nums = data[0].split()[-40:]
+        msg_nums = data[0].split()[-15:]
 
         for num in msg_nums:
             status, msg_data = mail.fetch(num, "(RFC822)")
@@ -547,7 +498,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
             if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob):
                 continue
 
-            if mode == "netflix" and any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
+            if mode == "netflix" and any(p.search(full_check_blob) for p in NETFLIX_BLOCKED_PATTERNS):
                 continue
 
             full_content = f"{subject}\n{body}\n{html_body}"
@@ -570,14 +521,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 continue
 
             title_header = "🏰 Disney+" if service == "disney" else "🎬 Netflix"
-            if code and link and service == "netflix":
-                text = (
-                    f"{title_header}\n"
-                    f"📧 الإيميل: {account_email}\n"
-                    f"🔑 الكود: {code}\n"
-                    f"🔗 الرابط:\n{link}"
-                )
-            elif code:
+            if code:
                 text = (
                     f"{title_header}\n"
                     f"📧 الإيميل: {account_email}\n"
