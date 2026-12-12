@@ -63,12 +63,26 @@ NEW_LOGIN_DEVICE_BLOCK_PATTERN = re.compile(
     re.I,
 )
 
+PROMO_BLOCK_PATTERN = re.compile(
+    r"(?:"
+    r"hier\s+ist\s+etwas,\s+das\s+ihnen\s+gefallen\s+k[öo]nnte|meine\s+liste|\babspielen\b|"
+    r"something\s+you\s+might\s+like|my\s+list|watch\s+now|new\s+releases|trending\s+now|"
+    r"algo\s+que\s+te\s+podr[ií]a\s+gustar|mi\s+lista|ver\s+ahora|"
+    r"quelque\s+chose\s+qui\s+pourrait\s+vous\s+plaire|ma\s+liste|regarder|"
+    r"qualcosa\s+che\s+potrebbe\s+piacerti|la\s+mia\s+lista|guarda\s+ora|"
+    r"algo\s+que\s+voc[eê]\s+pode\s+gostar|minha\s+lista|assistir|"
+    r"قد\s+يعجبك|قائمتي|شاهد\s+الآن|أحدث\s+الأعمال|عروض\s+ترويجية"
+    r")",
+    re.I,
+)
+
 BLOCKED_SENDERS_PATTERN = re.compile(
     r"(?:stream\.max\.com|surfshark\.com|samsung\.com|no-reply@google\.com|espn@mktg\.espnmail\.com|@(?:\w+\.)?espnmail\.com|@(?:\w+\.)?espn\.com)",
     re.I,
 )
 
 NETFLIX_BLOCKED_PATTERNS = [
+    PROMO_BLOCK_PATTERN,
     re.compile(r"account\s+on\s+hold|update\s+required\s*[–-]\s*netflix\s+account|simplemember/accountpayment|accountpayment|payment[\s_-]?method|update\s+your\s+payment", re.I),
     re.compile(r"cuenta\s+suspendida|suspensi[oó]n\s+de\s+cuenta|actualizar\s+(?:tu\s+)?pago|compte\s+suspendu|mettre\s+[àa]\s+jour\s+votre\s+paiement", re.I),
     re.compile(r"konto\s+(?:gesperrt|zur[uü]ckgestellt|pausiert)|zahlungsinformationen\s+aktualisieren|account\s+sospeso|aggiorna\s+(?:il\s+)?pagamento|conta\s+suspensa|atualizar\s+pagamento", re.I),
@@ -329,6 +343,9 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
     if forbidden_nums is None:
         forbidden_nums = set()
 
+    if is_household:
+        return ""
+
     no_urls_body = re.sub(r"[\xa0\u200b\u200c\u200d]+", " ", html_lib.unescape(re.sub(r"https?://\S+", " ", body or "")))
     stripped_html = clean_html_for_code(html_body or "")
 
@@ -352,10 +369,6 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
             cand = re.sub(r"\D+", "", raw_cand)
             if is_valid_code_candidate(cand, forbidden_nums):
                 return cand
-
-    # في رسائل التحقق/تحديث المنزل لا نلتقط أرقاماً عشوائية من النص أو HTML لأن المطلوب هو الرابط
-    if is_household:
-        return ""
 
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and is_valid_code_candidate(subj_match.group(1), forbidden_nums):
@@ -524,9 +537,13 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
             code = extract_code(subject, body, html_body, forbidden_nums, is_household=is_household)
             link = "" if service == "disney" else extract_netflix_link(full_content, is_household)
 
-            # في رسائل المنزل نُفضّل الرابط إن وُجد ولا نُرسل كوداً إلا إذا لم يوجد رابط وكان هناك كود حقيقي
+            # في رسائل المنزل: نُرسل الرابط إن وُجد دون كود؛ وإلا نُرسل الكود إن وُجد دون رابط
             if is_household and link:
                 code = ""
+            elif link and not code:
+                code = ""
+            elif code and not is_household:
+                link = ""
 
             if not is_allowed_message(service, subject, body, html_body, code, link):
                 continue
