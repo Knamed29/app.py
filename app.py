@@ -16,7 +16,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_هنا_TOKEN_البوت")
 DISNEY_BOT_TOKEN = os.getenv("DISNEY_BOT_TOKEN", "").strip()
 
 GROUP_CHAT_ID = os.getenv("GROUP_CHAT_ID", "-1005853368633")
-DISNEY_GROUP_CHAT_ID = os.getenv("DISNEY_GROUP_CHAT_ID", "")
+DISNEY_GROUP_CHAT_ID = os.getenv("DISNEY_GROUP_CHAT_ID", "").strip() or GROUP_CHAT_ID
 DISNEY_SEND_PRIVATE = os.getenv("DISNEY_SEND_PRIVATE", "false").lower() in ("1", "true", "yes")
 PRIVATE_CHAT_ID = os.getenv("PRIVATE_CHAT_ID", "877080296")
 
@@ -280,7 +280,6 @@ def extract_bodies(msg) -> tuple[str, str]:
 
 
 def normalize_digits(text: str) -> str:
-    # تحويل الأرقام العربية والفارسية والشرقية إلى أرقام لاتينية قياسية
     trans_map = str.maketrans(
         "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９",
         "012345678901234567890123456789",
@@ -341,13 +340,11 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
     norm_body = normalize_digits(no_urls_body)
     norm_html = normalize_digits(stripped_html)
 
-    # 1. البحث عن أكواد مفصولة بمسافات أو فواصل متعددة اللغات
     for source in (norm_body, norm_html, norm_subject):
         spaced_code = find_spaced_code(source, forbidden_nums)
         if spaced_code:
             return spaced_code
 
-    # 2. البحث عن كود مجاور لكلمات تدل على الرمز أو التحقق أو الدخول في مختلف اللغات
     kw_pattern = (
         r"(?:code|c[oó]digo|kod|codice|senha|passwort|mot\s+de\s+passe|رمز|كود|باسورد|كلمة\s+المرور|"
         r"sign[\s-]?in|log[\s-]?in|verification|v[ée]rification|login|passcode|otp|one[\s-]?time|tempor[aá]rio|مؤقت|"
@@ -360,7 +357,6 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
             if is_valid_code_candidate(cand, forbidden_nums):
                 return cand
 
-    # 3. البحث في العنوان عن رقم صالح للكود
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and is_valid_code_candidate(subj_match.group(1), forbidden_nums):
         return subj_match.group(1)
@@ -447,10 +443,8 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     cleaned_all = f"{subject}\n{body}\n{clean_html_for_code(html_body)}"
 
     if service == "disney":
-        # حظر صريح لتغيير الإيميل أو حذف الحساب حتى لو احتوت الرسالة على كود
         if DISNEY_BLOCKED_INTENT_PATTERN.search(cleaned_all):
             return False
-        # السماح فقط برسائل/كودات تسجيل الدخول أو تغيير/إعادة تعيين الباسورد
         if DISNEY_ALLOWED_INTENT_PATTERN.search(cleaned_all):
             return bool(code or link)
         return False
@@ -491,7 +485,6 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
         mail.login(user, password)
         mail.select("INBOX")
 
-        # فحص آخر رسائل INBOX (ALL) حتى لو فتحت مسبقاً، مع الاعتماد على sent_messages.json لمنع التكرار
         status, data = mail.search(None, "ALL")
         if status != "OK" or not data or not data[0]:
             return False
