@@ -39,7 +39,7 @@ CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "30"))
 IMAGE_EXTENSIONS_PATTERN = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$", re.I)
 
 BLOCKED_SENDERS_PATTERN = re.compile(
-    r"(?:stream\.max\.com|surfshark\.com|samsung\.com|no-reply@google\.com)",
+    r"(?:stream\.max\.com|surfshark\.com|samsung\.com|no-reply@google\.com|espn@mktg\.espnmail\.com|@(?:\w+\.)?espnmail\.com|@(?:\w+\.)?espn\.com)",
     re.I,
 )
 
@@ -57,7 +57,7 @@ BLOCKED_PATTERNS = [
     # حظر إشعارات رمز PIN للملفات الشخصية
     re.compile(r"protection\s+par\s+code\s+PIN|code\s+PIN\s+du\s+profil|profil(?:e)?[\s-]?PIN|PIN[\s-]?(?:protection|lock|activ[ée]+|gesetzt|aktualisiert|enabled|disabled|changed)", re.I),
     re.compile(r"c[oó]digo\s+PIN\s+del\s+perfil|c[oó]digo\s+PIN\s+do\s+perfil|codice\s+PIN\s+del\s+profilo|رمز\s*PIN\s*(?:للملف|الملف)", re.I),
-    # حظر تغيير البريد الإلكتروني لنيتفلكس
+    # حظر تغيير البريد الإلكتروني
     re.compile(r"change\s+(?:your\s+)?email|email\s+(?:address\s+)?change|update\s+(?:your\s+)?email|new\s+email\s+address|adresse\s+(?:e-?mail|email)|changer\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|modifier\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|cambiar\s+(?:tu\s+)?(?:direcci[oó]n\s+de\s+)?(?:correo|email)|alterar\s+(?:seu\s+)?(?:e-?mail|email)|modifica\s+(?:il\s+tuo\s+)?(?:indirizzo\s+)?email|e-?mail-adresse\s+[äa]ndern|تغيير\s+(?:عنوان\s+)?(?:البريد|الإيميل|الايميل)|تحديث\s+(?:البريد|الإيميل|الايميل)", re.I),
     # إشعارات جهاز جديد أو تأكيد المنزل
     re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
@@ -228,7 +228,7 @@ def is_valid_code_candidate(cand: str, forbidden_nums: set[str]) -> bool:
     if cand in forbidden_nums:
         return False
     for bad in forbidden_nums:
-        if len(bad) >= 4 and (cand == bad or cand in bad or bad in cand):
+        if len(bad) >= 4 and cand == bad:
             return False
     return True
 
@@ -261,7 +261,7 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
         r"(?:code|c[oó]digo|kod|codice|senha|passwort|mot\s+de\s+passe|رمز|كود|باسورد|كلمة\s+المرور|"
         r"sign[\s-]?in|log[\s-]?in|verification|v[ée]rification|login|passcode|otp|one[\s-]?time|tempor[aá]rio|مؤقت|"
         r"inicio\s+de\s+sesi[oó]n|connexion|anmeldung|acceso|entrar|oturum|logowania|код|пароль|コード|코드|代码|密碼)"
-        r"[^\d\n]{0,80}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
+        r"[^\d\n]{0,120}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
     )
     for source in (norm_body, norm_html, norm_subject):
         for raw_cand in re.findall(kw_pattern, source, re.I):
@@ -273,10 +273,16 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
     if subj_match and is_valid_code_candidate(subj_match.group(1), forbidden_nums):
         return subj_match.group(1)
 
+    for source in (norm_body, norm_html):
+        for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", source):
+            cand = m.group(1)
+            if is_valid_code_candidate(cand, forbidden_nums):
+                return cand
+
     return ""
 
 
-def extract_account_email(service: str, headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
+def extract_account_email(headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
     scoped_text = f"{headers_text}\n{subject}\n{body}\n{html_body}"
     raw_emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", scoped_text)
     all_emails = [e for e in raw_emails if not IMAGE_EXTENSIONS_PATTERN.search(e)]
@@ -289,7 +295,7 @@ def extract_account_email(service: str, headers_text: str, subject: str, body: s
 
     for cand in all_emails:
         c_low = cand.lower()
-        if c_low != my_lower and not re.search(r"(?:netflix|disneyplus|disney)\.com$", c_low):
+        if c_low != my_lower and not re.search(r"(?:netflix|disneyplus|disney|espn|espnmail)\.com$", c_low):
             return cand
 
     return all_emails[0] if all_emails else "غير معروف"
@@ -324,20 +330,6 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
     return unique_links[0]
 
 
-def extract_disney_link(full_content: str) -> str:
-    unescaped_content = html_lib.unescape(full_content or "")
-    raw_links = re.findall(r"https?://(?:[\w-]+\.)?disneyplus\.com/[^\s<>\")\]']+", unescaped_content, re.I)
-    unique_links = []
-    for link in raw_links:
-        clean = re.sub(r"[.,;]+$", "", link)
-        if re.search(r"\[object|unsubscribe|privacy|help\.disneyplus", clean, re.I):
-            continue
-        if clean not in unique_links:
-            unique_links.append(clean)
-
-    return unique_links[0] if unique_links else ""
-
-
 def detect_service(mode: str, full_content: str) -> str:
     if mode == "disney":
         if DISNEY_PATTERN.search(full_content) and not re.search(r"netflix\.com", full_content, re.I):
@@ -354,15 +346,15 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     if not service:
         return False
 
-    # إرسال جميع رسائل Disney+ دون استثناء أو حظر خاص بديزني
+    # إرسال فقط عند وصول كود (ولنيتفلكس يُسمح أيضاً بالرابط المسموح عند غياب الكود)
     if service == "disney":
-        return True
+        return bool(code)
 
-    if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
-        return True
     if code:
         return True
     if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|approve", link, re.I):
+        return True
+    if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS) and link:
         return True
     return False
 
@@ -424,13 +416,11 @@ def process_account(mode: str, host: str, port: int, user: str, password: str) -
                 print(f"[TRACE] mode={mode} | user={user} | from={from_addr} | subj={subject} | body_len={len(body)} | html_len={len(html_body)}")
 
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
-            # تطبيق الحظر على وضع نيتفلكس فقط حتى تصل جميع رسائل ديزني
-            if mode == "netflix":
-                if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
-                    continue
+            if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
+                continue
 
-                if any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
-                    continue
+            if mode == "netflix" and any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
+                continue
 
             full_content = f"{subject}\n{body}\n{html_body}"
             service = detect_service(mode, full_content)
@@ -440,12 +430,12 @@ def process_account(mode: str, host: str, port: int, user: str, password: str) -
             forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
             is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
             code = extract_code(subject, body, html_body, forbidden_nums)
-            link = extract_disney_link(full_content) if service == "disney" else extract_netflix_link(full_content, is_household)
+            link = "" if service == "disney" else extract_netflix_link(full_content, is_household)
 
             if not is_allowed_message(service, subject, body, html_body, code, link):
                 continue
 
-            account_email = extract_account_email(service, headers_blob, subject, body, html_body, user)
+            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             cleaned_joined = normalize_digits(clean_html_for_code(html_body) + " " + body)
             sample_nums = [
@@ -459,16 +449,18 @@ def process_account(mode: str, host: str, port: int, user: str, password: str) -
             print(f"[DEBUG] svc={service} | email={account_email} | subj={subject} | code={code or 'EMPTY'} | nums={sample_nums[:6]}{extra_info}")
 
             title_header = "🏰 Disney+" if service == "disney" else "🎬 Netflix"
-            code_line = f"\n🔑 الكود: {code}" if code else ""
-            link_line = f"\n🔗 الرابط:\n{link}" if link else ""
-
-            text = (
-                f"{title_header}\n"
-                f"📧 الإيميل: {account_email}\n"
-                f"📌 {subject}"
-                f"{code_line}"
-                f"{link_line}"
-            )
+            if code:
+                text = (
+                    f"{title_header}\n"
+                    f"📧 الإيميل: {account_email}\n"
+                    f"🔑 الكود: {code}"
+                )
+            else:
+                text = (
+                    f"{title_header}\n"
+                    f"📧 الإيميل: {account_email}\n"
+                    f"🔗 الرابط:\n{link}"
+                )
 
             send_telegram(GROUP_CHAT_ID, text)
             if service == "disney":
