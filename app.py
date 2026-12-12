@@ -3,6 +3,7 @@ import email
 from email.header import decode_header
 import quopri
 import base64
+import hashlib
 import html as html_lib
 import os
 import re
@@ -35,6 +36,8 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "30"))
+MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
+STATE_FILE = "sent_messages.json"
 
 IMAGE_EXTENSIONS_PATTERN = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$", re.I)
 
@@ -108,6 +111,70 @@ def get_accounts() -> list[tuple[str, str, int, str, str]]:
         accounts.append(("disney", DISNEY_IMAP_HOST, DISNEY_IMAP_PORT, DISNEY_EMAIL_USER, DISNEY_EMAIL_PASS))
 
     return accounts
+
+
+def load_state() -> dict:
+    if not os.path.exists(STATE_FILE):
+        return {}
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if isinstance(data, dict):
+                sent_msgs = data.get("sent_messages", data)
+                if isinstance(sent_msgs, dict):
+                    return {
+                        k: float(v) for k, v in sent_msgs.items()
+                        if isinstance(v, (int, float))
+                    }
+    except Exception:
+        pass
+    return {}
+
+
+def save_state(sent_msgs: dict) -> None:
+    now = time.time()
+    max_age = max(MESSAGE_TTL_SEC, 86400)
+    cleaned = {
+        k: ts for k, ts in sent_msgs.items()
+        if isinstance(ts, (int, float)) and (now - ts) < max_age
+    }
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"sent_messages": cleaned}, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def build_message_keys(mode: str, user: str, msg, subject: str, account_email: str, code: str, link: str, raw_bytes: bytes) -> list[str]:
+    keys = []
+    message_id = (msg.get("Message-ID") or "").strip()
+    if message_id:
+        keys.append(f"{mode}:{user}:mid:{message_id}")
+
+    # بصمة محتوى الإيميل لضمان اعتبار كل رسالة بريدية جديدة فريدة حتى لو تكرر نفس الكود
+    content_sig = f"{mode}|{(account_email or '').strip().lower()}|{subject.strip()}|{code.strip()}|{link.strip()}|{hashlib.sha256(raw_bytes).hexdigest()[:16]}"
+    sig_hash = hashlib.sha256(content_sig.encode("utf-8")).hexdigest()[:24]
+    keys.append(f"{mode}:{user}:msg:{sig_hash}")
+    return keys
+
+
+def is_message_already_sent(keys: list[str], sent_msgs: dict) -> bool:
+    if MESSAGE_TTL_SEC <= 0:
+        return False
+    now = time.time()
+    for k in keys:
+        ts = sent_msgs.get(k)
+        if isinstance(ts, (int, float)) and (now - ts) < MESSAGE_TTL_SEC:
+            return True
+    return False
+
+
+def mark_message_sent(keys: list[str], sent_msgs: dict) -> None:
+    if MESSAGE_TTL_SEC <= 0:
+        return
+    now = time.time()
+    for k in keys:
+        sent_msgs[k] = now
 
 
 def decode_mime_words(s: str) -> str:
@@ -346,7 +413,6 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     if not service:
         return False
 
-    # إرسال فقط عند وصول كود (ولنيتفلكس يُسمح أيضاً بالرابط المسموح عند غياب الكود)
     if service == "disney":
         return bool(code)
 
@@ -378,15 +444,16 @@ def send_telegram(chat_id: str, text: str) -> bool:
         return False
 
 
-def process_account(mode: str, host: str, port: int, user: str, password: str) -> None:
+def process_account(mode: str, host: str, port: int, user: str, password: str, sent_msgs: dict) -> bool:
     mail = imaplib.IMAP4_SSL(host, port)
+    changed = False
     try:
         mail.login(user, password)
         mail.select("INBOX")
 
         status, data = mail.search(None, "ALL")
         if status != "OK" or not data or not data[0]:
-            return
+            return False
 
         msg_nums = data[0].split()[-40:]
 
@@ -412,9 +479,6 @@ def process_account(mode: str, host: str, port: int, user: str, password: str) -
             body, html_body = extract_bodies(msg)
             combined_text = f"{subject}\n{body}"
 
-            if re.search(r"\bfw\s*:|netflix|disney", f"{subject}\n{from_addr}\n{body}", re.I):
-                print(f"[TRACE] mode={mode} | user={user} | from={from_addr} | subj={subject} | body_len={len(body)} | html_len={len(html_body)}")
-
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
                 continue
@@ -437,16 +501,9 @@ def process_account(mode: str, host: str, port: int, user: str, password: str) -
 
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
-            cleaned_joined = normalize_digits(clean_html_for_code(html_body) + " " + body)
-            sample_nums = [
-                n for n in re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", cleaned_joined)
-                if is_valid_code_candidate(n, forbidden_nums)
-            ]
-            extra_info = ""
-            if not code:
-                compact_sample = re.sub(r"\s+", " ", cleaned_joined).strip()[:180]
-                extra_info = f" | sample_text={compact_sample!r}"
-            print(f"[DEBUG] svc={service} | email={account_email} | subj={subject} | code={code or 'EMPTY'} | nums={sample_nums[:6]}{extra_info}")
+            msg_keys = build_message_keys(mode, user, msg, subject, account_email, code, link, raw_bytes)
+            if is_message_already_sent(msg_keys, sent_msgs):
+                continue
 
             title_header = "🏰 Disney+" if service == "disney" else "🎬 Netflix"
             if code:
@@ -462,12 +519,19 @@ def process_account(mode: str, host: str, port: int, user: str, password: str) -
                     f"🔗 الرابط:\n{link}"
                 )
 
-            send_telegram(GROUP_CHAT_ID, text)
+            sent_group = send_telegram(GROUP_CHAT_ID, text)
+            sent_private = False
             if service == "disney":
                 if DISNEY_SEND_PRIVATE:
-                    send_telegram(PRIVATE_CHAT_ID, text)
+                    sent_private = send_telegram(PRIVATE_CHAT_ID, text)
             else:
-                send_telegram(PRIVATE_CHAT_ID, text)
+                sent_private = send_telegram(PRIVATE_CHAT_ID, text)
+
+            if sent_group or sent_private:
+                mark_message_sent(msg_keys, sent_msgs)
+                changed = True
+
+        return changed
     finally:
         try:
             mail.logout()
@@ -475,19 +539,24 @@ def process_account(mode: str, host: str, port: int, user: str, password: str) -
             pass
 
 
-def process_once() -> None:
+def process_once(sent_msgs: dict) -> None:
+    any_changed = False
     for mode, host, port, user, password in get_accounts():
         try:
-            process_account(mode, host, port, user, password)
+            if process_account(mode, host, port, user, password, sent_msgs):
+                any_changed = True
         except Exception as e:
             print(f"خطأ أثناء فحص الحساب {user}: {e}")
+    if any_changed:
+        save_state(sent_msgs)
 
 
 def worker_loop():
+    sent_msgs = load_state()
     print("بدأ تشغيل حلقة مراقبة أكواد Netflix و Disney+ بشكل مستمر 24/24...")
     while True:
         try:
-            process_once()
+            process_once(sent_msgs)
         except Exception as e:
             print(f"خطأ أثناء الفحص: {e}")
         time.sleep(CHECK_INTERVAL_SEC)
