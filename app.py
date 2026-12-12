@@ -407,8 +407,9 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
     raw_links = re.findall(r"https?://(?:[\w-]+\.)?netflix\.com/[^\s<>\")\]']+", unescaped_content, re.I)
     unique_links = []
     for link in raw_links:
-        clean = re.sub(r"[.,;]+$", "", link)
-        if re.search(r"\[object", clean, re.I):
+        clean = re.sub(r"[.,;\"']+.*$", "", link)
+        clean = re.sub(r"[.,;]+$", "", clean)
+        if not clean or re.search(r"\[object|unsubscribe|help\.netflix|privacy|terms|cookie", clean, re.I):
             continue
         if clean not in unique_links:
             unique_links.append(clean)
@@ -454,8 +455,11 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     if service == "disney":
         return bool(code)
 
+    if not code and not link:
+        return False
+
     if any(p.search(subject) or p.search(body) for p in NETFLIX_ALLOWED_PATTERNS):
-        return bool(code or link)
+        return True
     if code:
         return True
     if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|approve", link, re.I):
@@ -515,7 +519,6 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
             ])
 
             body, html_body = extract_bodies(msg)
-            combined_text = f"{subject}\n{body}"
 
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
@@ -561,12 +564,14 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                     f"📧 الإيميل: {account_email}\n"
                     f"🔑 الكود: {code}"
                 )
-            else:
+            elif link:
                 text = (
                     f"{title_header}\n"
                     f"📧 الإيميل: {account_email}\n"
                     f"🔗 الرابط:\n{link}"
                 )
+            else:
+                continue
 
             sent_group = send_telegram(GROUP_CHAT_ID, text)
             sent_private = False
