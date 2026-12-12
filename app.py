@@ -41,12 +41,59 @@ STATE_FILE = "sent_messages.json"
 
 IMAGE_EXTENSIONS_PATTERN = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$", re.I)
 
+# حظر صريح لأي رسالة أو كود يتعلق بتغيير أو تحديث البريد الإلكتروني (بجميع اللغات)
+EMAIL_CHANGE_BLOCK_PATTERN = re.compile(
+    r"(?:"
+    r"change\s+(?:your\s+|my\s+|the\s+)?(?:e-?mail|email)(?:\s+address)?|"
+    r"(?:e-?mail|email)\s+(?:address\s+)?(?:change|update|verification\s+code|code)|"
+    r"update\s+(?:your\s+|my\s+|the\s+)?(?:e-?mail|email)(?:\s+address)?|"
+    r"new\s+(?:e-?mail|email)(?:\s+address)?|"
+    r"verify\s+(?:your\s+)?new\s+(?:e-?mail|email)|"
+    r"تغيير\s*(?:عنوان\s*)?(?:البريد(?:\s*الإلكتروني|\s*الالكتروني)?|الإيميل|الايميل)|"
+    r"تحديث\s*(?:عنوان\s*)?(?:البريد(?:\s*الإلكتروني|\s*الالكتروني)?|الإيميل|الايميل)|"
+    r"رمز\s*(?:تغيير|تحديث)\s*(?:البريد|الإيميل|الايميل)|"
+    r"البريد(?:\s*الإلكتروني|\s*الالكتروني)?\s*الجديد|"
+    r"cambiar\s+(?:tu\s+|mi\s+)?(?:direcci[oó]n\s+de\s+)?(?:correo(?:\s+electr[oó]nico)?|email)|"
+    r"actualizar\s+(?:tu\s+|mi\s+)?(?:correo(?:\s+electr[oó]nico)?|email)|"
+    r"nuevo\s+(?:correo(?:\s+electr[oó]nico)?|email)|"
+    r"changer\s+(?:votre\s+|mon\s+)?(?:adresse\s+)?(?:e-?mail|email)|"
+    r"modifier\s+(?:votre\s+|mon\s+)?(?:adresse\s+)?(?:e-?mail|email)|"
+    r"nouvelle\s+adresse\s+(?:e-?mail|email)|"
+    r"(?:e-?mail-adresse|email-adresse)\s+[äa]ndern|neue\s+(?:e-?mail-adresse|email-adresse)|"
+    r"modifica(?:re)?\s+(?:il\s+tuo\s+)?(?:indirizzo\s+)?(?:e-?mail|email)|nuovo\s+indirizzo\s+(?:e-?mail|email)|"
+    r"alterar\s+(?:o\s+seu\s+|seu\s+)?(?:e-?mail|email)|novo\s+(?:e-?mail|email)|"
+    r"(?:e-?posta|mail)\s+de[gğ]i[sş]ikli[gğ]i|yeni\s+(?:e-?posta|mail)|"
+    r"zmiana\s+adresu\s+(?:e-?mail|email)|nowy\s+adres\s+(?:e-?mail|email)|"
+    r"смена\s+(?:адреса\s+)?(?:электронной\s+почты|почты|e-?mail)|новый\s+e-?mail|"
+    r"メールアドレスの(?:変更|更新)|新しいメールアドレス|"
+    r"이메일\s*(?:주소\s*)?(?:변경|수정)|새\s*이메일|"
+    r"更改(?:电子)?邮箱|修改(?:电子)?邮箱|更新(?:电子)?邮箱|新(?:电子)?邮箱|更改(?:電子)?信箱|修改(?:電子)?信箱|更新(?:電子)?信箱"
+    r")",
+    re.I,
+)
+
+# حظر رسائل التوصيات والعروض الترويجية للأفلام والمسلسلات والرياضة
+PROMO_BLOCK_PATTERN = re.compile(
+    r"(?:"
+    r"hier\s+ist\s+etwas,\s+das\s+ihnen\s+gefallen\s+k[öo]nnte|meine\s+liste|\babspielen\b|"
+    r"something\s+you\s+might\s+like|my\s+list|watch\s+now|new\s+releases|trending\s+now|"
+    r"algo\s+que\s+te\s+podr[ií]a\s+gustar|mi\s+lista|ver\s+ahora|"
+    r"quelque\s+chose\s+qui\s+pourrait\s+vous\s+plaire|ma\s+liste|regarder|"
+    r"qualcosa\s+che\s+potrebbe\s+piacerti|la\s+mia\s+lista|guarda\s+ora|"
+    r"algo\s+que\s+voc[eê]\s+pode\s+gostar|minha\s+lista|assistir|"
+    r"قد\s+يعجبك|قائمتي|شاهد\s+الآن|أحدث\s+الأعمال|عروض\s+ترويجية"
+    r")",
+    re.I,
+)
+
 BLOCKED_SENDERS_PATTERN = re.compile(
     r"(?:stream\.max\.com|surfshark\.com|samsung\.com|no-reply@google\.com|espn@mktg\.espnmail\.com|@(?:\w+\.)?espnmail\.com|@(?:\w+\.)?espn\.com)",
     re.I,
 )
 
 BLOCKED_PATTERNS = [
+    # حظر العروض الترويجية والتوصيات
+    PROMO_BLOCK_PATTERN,
     # حظر رسائل تعليق الحساب وتحديث الدفع
     re.compile(r"account\s+on\s+hold|update\s+required\s*[–-]\s*netflix\s+account|simplemember/accountpayment|accountpayment|payment[\s_-]?method|update\s+your\s+payment", re.I),
     re.compile(r"cuenta\s+suspendida|suspensi[oó]n\s+de\s+cuenta|actualizar\s+(?:tu\s+)?pago|compte\s+suspendu|mettre\s+[àa]\s+jour\s+votre\s+paiement", re.I),
@@ -61,7 +108,7 @@ BLOCKED_PATTERNS = [
     re.compile(r"protection\s+par\s+code\s+PIN|code\s+PIN\s+du\s+profil|profil(?:e)?[\s-]?PIN|PIN[\s-]?(?:protection|lock|activ[ée]+|gesetzt|aktualisiert|enabled|disabled|changed)", re.I),
     re.compile(r"c[oó]digo\s+PIN\s+del\s+perfil|c[oó]digo\s+PIN\s+do\s+perfil|codice\s+PIN\s+del\s+profilo|رمز\s*PIN\s*(?:للملف|الملف)", re.I),
     # حظر تغيير البريد الإلكتروني
-    re.compile(r"change\s+(?:your\s+)?email|email\s+(?:address\s+)?change|update\s+(?:your\s+)?email|new\s+email\s+address|adresse\s+(?:e-?mail|email)|changer\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|modifier\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|cambiar\s+(?:tu\s+)?(?:direcci[oó]n\s+de\s+)?(?:correo|email)|alterar\s+(?:seu\s+)?(?:e-?mail|email)|modifica\s+(?:il\s+tuo\s+)?(?:indirizzo\s+)?email|e-?mail-adresse\s+[äa]ndern|تغيير\s+(?:عنوان\s+)?(?:البريد|الإيميل|الايميل)|تحديث\s+(?:البريد|الإيميل|الايميل)", re.I),
+    EMAIL_CHANGE_BLOCK_PATTERN,
     # إشعارات جهاز جديد أو تأكيد المنزل
     re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
     re.compile(r"un\s+nuovo\s+dispositivo\s+(sta|stanno)\s+usando\s+il\s+tuo\s+account|nuovo\s+dispositivo", re.I),
@@ -151,7 +198,6 @@ def build_message_keys(mode: str, user: str, msg, subject: str, account_email: s
     if message_id:
         keys.append(f"{mode}:{user}:mid:{message_id}")
 
-    # بصمة محتوى الإيميل لضمان اعتبار كل رسالة بريدية جديدة فريدة حتى لو تكرر نفس الكود
     content_sig = f"{mode}|{(account_email or '').strip().lower()}|{subject.strip()}|{code.strip()}|{link.strip()}|{hashlib.sha256(raw_bytes).hexdigest()[:16]}"
     sig_hash = hashlib.sha256(content_sig.encode("utf-8")).hexdigest()[:24]
     keys.append(f"{mode}:{user}:msg:{sig_hash}")
@@ -413,15 +459,22 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     if not service:
         return False
 
+    cleaned_all = f"{subject}\n{body}\n{clean_html_for_code(html_body)}"
+    if EMAIL_CHANGE_BLOCK_PATTERN.search(cleaned_all):
+        return False
+
     if service == "disney":
         return bool(code)
 
-    if code:
-        return True
+    if PROMO_BLOCK_PATTERN.search(cleaned_all):
+        return False
+
+    if any(p.search(subject) or p.search(body) or p.search(cleaned_all) for p in ALLOWED_PATTERNS):
+        return bool(code or link)
+
     if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|approve", link, re.I):
         return True
-    if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS) and link:
-        return True
+
     return False
 
 
@@ -481,6 +534,9 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
 
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
+                continue
+
+            if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob):
                 continue
 
             if mode == "netflix" and any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
