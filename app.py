@@ -3,7 +3,6 @@ import email
 from email.header import decode_header
 import quopri
 import base64
-import hashlib
 import html as html_lib
 import os
 import re
@@ -36,9 +35,6 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "30"))
-# افتراضياً 24 ساعة لمنع تكرار نفس الكود أو الرابط لنفس الحساب
-CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "86400"))
-STATE_FILE = "sent_messages.json"
 
 IMAGE_EXTENSIONS_PATTERN = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$", re.I)
 
@@ -61,7 +57,7 @@ BLOCKED_PATTERNS = [
     # حظر إشعارات رمز PIN للملفات الشخصية
     re.compile(r"protection\s+par\s+code\s+PIN|code\s+PIN\s+du\s+profil|profil(?:e)?[\s-]?PIN|PIN[\s-]?(?:protection|lock|activ[ée]+|gesetzt|aktualisiert|enabled|disabled|changed)", re.I),
     re.compile(r"c[oó]digo\s+PIN\s+del\s+perfil|c[oó]digo\s+PIN\s+do\s+perfil|codice\s+PIN\s+del\s+profilo|رمز\s*PIN\s*(?:للملف|الملف)", re.I),
-    # حظر تغيير البريد الإلكتروني (Netflix و Disney+ بجميع اللغات)
+    # حظر تغيير البريد الإلكتروني لنيتفلكس
     re.compile(r"change\s+(?:your\s+)?email|email\s+(?:address\s+)?change|update\s+(?:your\s+)?email|new\s+email\s+address|adresse\s+(?:e-?mail|email)|changer\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|modifier\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|cambiar\s+(?:tu\s+)?(?:direcci[oó]n\s+de\s+)?(?:correo|email)|alterar\s+(?:seu\s+)?(?:e-?mail|email)|modifica\s+(?:il\s+tuo\s+)?(?:indirizzo\s+)?email|e-?mail-adresse\s+[äa]ndern|تغيير\s+(?:عنوان\s+)?(?:البريد|الإيميل|الايميل)|تحديث\s+(?:البريد|الإيميل|الايميل)", re.I),
     # إشعارات جهاز جديد أو تأكيد المنزل
     re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
@@ -69,8 +65,6 @@ BLOCKED_PATTERNS = [
     re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|un\s+dispositivo\s+nuevo\s+est[aá]\s+usando\s+tu\s+cuenta", re.I),
     re.compile(r"confirmation\s*:\s*votre\s+foyer\s+netflix\s+a\s+[ée]t[ée]\s+confirm[ée]|your\s+netflix\s+household\s+has\s+been\s+confirmed|تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
     re.compile(r"\breminder\s*:|\brappel\s*:|\brecordatorio\s*:|\bتذكير\s*:", re.I),
-    # حظر إعلانات ونشرات Disney+ الترويجية
-    re.compile(r"what['’]s\s+new\s+on\s+disney\+|now\s+streaming\s+on\s+disney\+|unsubscribe\s+from\s+disney\+", re.I),
 ]
 
 ALLOWED_PATTERNS = [
@@ -83,38 +77,6 @@ ALLOWED_PATTERNS = [
     re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة", re.I),
     re.compile(r"введите\s+этот\s+код,\s+чтобы\s+войти|код\s*(входа|подтверждения)|ログインするにはこのコードを入力してください|로그인하려면\s*이\s*코드를\s*입력하세요|输入此代码即可登录|輸入此代碼即可登入", re.I),
 ]
-
-# أنماط Disney+ المسموحة فقط بجميع اللغات: تسجيل الدخول أو تغيير/إعادة تعيين كلمة المرور
-DISNEY_ALLOWED_INTENT_PATTERN = re.compile(
-    r"(?:"
-    r"sign[\s-]?in|log[\s-]?in|one[\s-]?time\s*(?:passcode|code)|passcode|verify\s+your\s+identity|"
-    r"reset\s+(?:your\s+)?password|change\s+(?:your\s+)?password|password\s+(?:reset|change)|forgot\s+(?:your\s+)?password|"
-    r"iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+acceso|restablecer\s+(?:tu\s+)?contrase[nñ]a|cambiar\s+(?:tu\s+)?contrase[nñ]a|nueva\s+contrase[nñ]a|"
-    r"connexion|code\s+[àa]\s+usage\s+unique|r[ée]initialiser\s+(?:votre\s+)?mot\s+de\s+passe|modifier\s+(?:votre\s+)?mot\s+de\s+passe|nouveau\s+mot\s+de\s+passe|"
-    r"anmelden|anmeldecode|einmalcode|passwort\s+(?:zur[uü]cksetzen|[äa]ndern)|neues\s+passwort|"
-    r"accedere|codice\s+di\s+accesso|codice\s+monouso|reimposta(?:re)?\s+(?:la\s+)?password|cambia(?:re)?\s+(?:la\s+)?password|"
-    r"entrar|c[oó]digo\s+de\s+acesso|redefinir\s+(?:a\s+)?senha|alterar\s+(?:a\s+)?senha|nova\s+senha|"
-    r"oturum\s+a[cç]ma|tek\s+kullan[ıi]ml[ıi]k\s+kod|[sş]ifre\s+(?:s[ıi]f[ıi]rlama|de[gğ]i[sş]tirme)|yeni\s+[sş]ifre|"
-    r"zalogowa[cć]|kod\s+logowania|jednorazowy\s+kod|zresetuj\s+has[lł]o|zmie[nń]\s+has[lł]o|"
-    r"تسجيل\s*الدخول|رمز\s*الدخول|رمز\s*لمرة\s*واحدة|إعادة\s*تعيين\s*كلمة\s*المرور|تغيير\s*كلمة\s*المرور|نسيت\s*كلمة\s*المرور|كلمة\s*مرور\s*جديدة|"
-    r"войти|код\s*входа|одноразовый\s*код|сброс\s*пароля|изменить\s*пароль|"
-    r"ログイン|ワンタイム|パスワード.*(?:リセット|変更)|"
-    r"로그인|일회용.*코드|비밀번호.*(?:재설정|변경)|"
-    r"登录|登入|一次性.*(?:验证码|密码)|重置密码|更改密码|重設密碼|變更密碼"
-    r")",
-    re.I,
-)
-
-# حظر صريح لأي رسالة Disney+ تتعلق بتغيير البريد الإلكتروني أو حذف الحساب
-DISNEY_BLOCKED_INTENT_PATTERN = re.compile(
-    r"(?:"
-    r"change\s+(?:your\s+)?email|email\s+(?:address\s+)?change|update\s+(?:your\s+)?email|new\s+email\s+address|verify\s+(?:your\s+)?new\s+email|"
-    r"cambiar\s+(?:tu\s+)?(?:correo|email)|nuevo\s+correo|changer\s+(?:votre\s+)?(?:adresse\s+)?(?:e-?mail|email)|nouvelle\s+adresse\s+e-?mail|"
-    r"تغيير\s*(?:عنوان\s*)?(?:البريد|الإيميل|الايميل)|تحديث\s*(?:البريد|الإيميل|الايميل)|البريد\s*الإلكتروني\s*الجديد|"
-    r"delete\s+(?:your\s+)?account|account\s+deletion|حذف\s*الحساب"
-    r")",
-    re.I,
-)
 
 HOUSEHOLD_PATTERN = re.compile(
     r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|hogar|resid[eê]ncia|haushalt|nucleo\s+domestico",
@@ -146,68 +108,6 @@ def get_accounts() -> list[tuple[str, str, int, str, str]]:
         accounts.append(("disney", DISNEY_IMAP_HOST, DISNEY_IMAP_PORT, DISNEY_EMAIL_USER, DISNEY_EMAIL_PASS))
 
     return accounts
-
-
-def load_state() -> tuple[set, dict]:
-    if not os.path.exists(STATE_FILE):
-        return set(), {}
-    try:
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if isinstance(data, list):
-                return set(data), {}
-            if isinstance(data, dict):
-                sent_ids = set(data.get("sent_ids", []))
-                recent_codes = data.get("recent_codes", {})
-                if not isinstance(recent_codes, dict):
-                    recent_codes = {}
-                return sent_ids, recent_codes
-    except Exception:
-        pass
-    return set(), {}
-
-
-def save_state(sent_ids: set, recent_codes: dict) -> None:
-    now = time.time()
-    max_age = max(CODE_COOLDOWN_SEC * 2, 86400)
-    cleaned_codes = {
-        k: ts for k, ts in recent_codes.items()
-        if isinstance(ts, (int, float)) and (now - ts) < max_age
-    }
-    payload = {
-        "sent_ids": list(sent_ids)[-3000:],
-        "recent_codes": cleaned_codes,
-    }
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-
-
-def make_dedup_key(service: str, account_email: str, code: str, link: str, subject: str) -> str:
-    acc_part = (account_email or "unknown").strip().lower()
-    if code:
-        return f"{service}:{acc_part}:code:{code.strip()}"
-    if link:
-        link_hash = hashlib.sha256(link.strip().encode("utf-8")).hexdigest()[:16]
-        return f"{service}:{acc_part}:link:{link_hash}"
-    subj_hash = hashlib.sha256((subject or "").strip().lower().encode("utf-8")).hexdigest()[:16]
-    return f"{service}:{acc_part}:subj:{subj_hash}"
-
-
-def is_duplicate_event(service: str, account_email: str, code: str, link: str, subject: str, recent_codes: dict) -> bool:
-    if CODE_COOLDOWN_SEC <= 0:
-        return False
-    key = make_dedup_key(service, account_email, code, link, subject)
-    last_ts = recent_codes.get(key)
-    if isinstance(last_ts, (int, float)) and (time.time() - last_ts) < CODE_COOLDOWN_SEC:
-        return True
-    return False
-
-
-def record_event(service: str, account_email: str, code: str, link: str, subject: str, recent_codes: dict) -> None:
-    if CODE_COOLDOWN_SEC <= 0:
-        return
-    key = make_dedup_key(service, account_email, code, link, subject)
-    recent_codes[key] = time.time()
 
 
 def decode_mime_words(s: str) -> str:
@@ -377,7 +277,6 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
 
 
 def extract_account_email(service: str, headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
-    # في وضع ديزني، نتجاهل أي إيميلات مذكورة في سياق Netflix لتفادي الخلط
     scoped_text = f"{headers_text}\n{subject}\n{body}\n{html_body}"
     raw_emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", scoped_text)
     all_emails = [e for e in raw_emails if not IMAGE_EXTENSIONS_PATTERN.search(e)]
@@ -436,14 +335,10 @@ def extract_disney_link(full_content: str) -> str:
         if clean not in unique_links:
             unique_links.append(clean)
 
-    for u in unique_links:
-        if re.search(r"login|signin|sign-in|password|reset|one-time|passcode", u, re.I):
-            return u
-    return ""
+    return unique_links[0] if unique_links else ""
 
 
 def detect_service(mode: str, full_content: str) -> str:
-    # تفرقة صارمة حسب وضع الحساب حتى لا تتداخل رسائل ديزني ونيتفلكس
     if mode == "disney":
         if DISNEY_PATTERN.search(full_content) and not re.search(r"netflix\.com", full_content, re.I):
             return "disney"
@@ -459,14 +354,9 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     if not service:
         return False
 
-    cleaned_all = f"{subject}\n{body}\n{clean_html_for_code(html_body)}"
-
+    # إرسال جميع رسائل Disney+ دون استثناء أو حظر خاص بديزني
     if service == "disney":
-        if DISNEY_BLOCKED_INTENT_PATTERN.search(cleaned_all):
-            return False
-        if DISNEY_ALLOWED_INTENT_PATTERN.search(cleaned_all):
-            return bool(code or link)
-        return False
+        return True
 
     if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
         return True
@@ -496,16 +386,15 @@ def send_telegram(chat_id: str, text: str) -> bool:
         return False
 
 
-def process_account(mode: str, host: str, port: int, user: str, password: str, sent_ids: set, recent_codes: dict) -> bool:
+def process_account(mode: str, host: str, port: int, user: str, password: str) -> None:
     mail = imaplib.IMAP4_SSL(host, port)
-    changed = False
     try:
         mail.login(user, password)
         mail.select("INBOX")
 
         status, data = mail.search(None, "ALL")
         if status != "OK" or not data or not data[0]:
-            return False
+            return
 
         msg_nums = data[0].split()[-40:]
 
@@ -516,11 +405,6 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
 
             raw_bytes = msg_data[0][1]
             msg = email.message_from_bytes(raw_bytes)
-
-            raw_uid = (msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
-            msg_uid = f"{mode}:{user}:{raw_uid}"
-            if msg_uid in sent_ids or raw_uid in sent_ids:
-                continue
 
             subject = decode_mime_words(msg.get("Subject") or "")
             from_addr = decode_mime_words(msg.get("From") or "")
@@ -540,15 +424,13 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 print(f"[TRACE] mode={mode} | user={user} | from={from_addr} | subj={subject} | body_len={len(body)} | html_len={len(html_body)}")
 
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
-            if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
-                sent_ids.add(msg_uid)
-                changed = True
-                continue
+            # تطبيق الحظر على وضع نيتفلكس فقط حتى تصل جميع رسائل ديزني
+            if mode == "netflix":
+                if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
+                    continue
 
-            if any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
-                sent_ids.add(msg_uid)
-                changed = True
-                continue
+                if any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
+                    continue
 
             full_content = f"{subject}\n{body}\n{html_body}"
             service = detect_service(mode, full_content)
@@ -561,8 +443,6 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
             link = extract_disney_link(full_content) if service == "disney" else extract_netflix_link(full_content, is_household)
 
             if not is_allowed_message(service, subject, body, html_body, code, link):
-                sent_ids.add(msg_uid)
-                changed = True
                 continue
 
             account_email = extract_account_email(service, headers_blob, subject, body, html_body, user)
@@ -578,11 +458,6 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 extra_info = f" | sample_text={compact_sample!r}"
             print(f"[DEBUG] svc={service} | email={account_email} | subj={subject} | code={code or 'EMPTY'} | nums={sample_nums[:6]}{extra_info}")
 
-            if is_duplicate_event(service, account_email, code, link, subject, recent_codes):
-                sent_ids.add(msg_uid)
-                changed = True
-                continue
-
             title_header = "🏰 Disney+" if service == "disney" else "🎬 Netflix"
             code_line = f"\n🔑 الكود: {code}" if code else ""
             link_line = f"\n🔗 الرابط:\n{link}" if link else ""
@@ -595,18 +470,12 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 f"{link_line}"
             )
 
-            sent_group = send_telegram(GROUP_CHAT_ID, text)
+            send_telegram(GROUP_CHAT_ID, text)
             if service == "disney":
-                sent_private = send_telegram(PRIVATE_CHAT_ID, text) if DISNEY_SEND_PRIVATE else False
+                if DISNEY_SEND_PRIVATE:
+                    send_telegram(PRIVATE_CHAT_ID, text)
             else:
-                sent_private = send_telegram(PRIVATE_CHAT_ID, text)
-
-            if sent_group or sent_private:
-                sent_ids.add(msg_uid)
-                record_event(service, account_email, code, link, subject, recent_codes)
-                changed = True
-
-        return changed
+                send_telegram(PRIVATE_CHAT_ID, text)
     finally:
         try:
             mail.logout()
@@ -614,24 +483,19 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
             pass
 
 
-def process_once(sent_ids: set, recent_codes: dict) -> None:
-    any_changed = False
+def process_once() -> None:
     for mode, host, port, user, password in get_accounts():
         try:
-            if process_account(mode, host, port, user, password, sent_ids, recent_codes):
-                any_changed = True
+            process_account(mode, host, port, user, password)
         except Exception as e:
             print(f"خطأ أثناء فحص الحساب {user}: {e}")
-    if any_changed:
-        save_state(sent_ids, recent_codes)
 
 
 def worker_loop():
-    sent_ids, recent_codes = load_state()
     print("بدأ تشغيل حلقة مراقبة أكواد Netflix و Disney+ بشكل مستمر 24/24...")
     while True:
         try:
-            process_once(sent_ids, recent_codes)
+            process_once()
         except Exception as e:
             print(f"خطأ أثناء الفحص: {e}")
         time.sleep(CHECK_INTERVAL_SEC)
