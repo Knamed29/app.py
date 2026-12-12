@@ -12,20 +12,18 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import urllib.request
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_هنا_TOKEN_البوت")
-DISNEY_BOT_TOKEN = os.getenv("DISNEY_BOT_TOKEN", "").strip()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_هنا_TOKEN_البوت").strip()
 
-GROUP_CHAT_ID = os.getenv("GROUP_CHAT_ID", "-1005853368633")
-DISNEY_GROUP_CHAT_ID = os.getenv("DISNEY_GROUP_CHAT_ID", "").strip() or GROUP_CHAT_ID
+GROUP_CHAT_ID = os.getenv("GROUP_CHAT_ID", "-1005853368633").strip()
 DISNEY_SEND_PRIVATE = os.getenv("DISNEY_SEND_PRIVATE", "false").lower() in ("1", "true", "yes")
-PRIVATE_CHAT_ID = os.getenv("PRIVATE_CHAT_ID", "877080296")
+PRIVATE_CHAT_ID = os.getenv("PRIVATE_CHAT_ID", "877080296").strip()
 
-IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
+IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com").strip()
 IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
-EMAIL_USER = os.getenv("EMAIL_USER", "your_email@example.com")
-EMAIL_PASS = os.getenv("EMAIL_PASS", "your_app_password_or_password")
+EMAIL_USER = os.getenv("EMAIL_USER", "your_email@example.com").strip()
+EMAIL_PASS = os.getenv("EMAIL_PASS", "your_app_password_or_password").strip()
 
-# صندوق مستقل مخصص لرسائل Disney+ (الجيميل المستقل)
+# صندوق مستقل مخصص لرسائل Disney+ (يُرسل عبر البوت نفسه إلى GROUP_CHAT_ID)
 DISNEY_EMAIL_USER = os.getenv("DISNEY_EMAIL_USER", "").strip()
 DISNEY_EMAIL_PASS = os.getenv("DISNEY_EMAIL_PASS", "").strip()
 DISNEY_IMAP_HOST = os.getenv("DISNEY_IMAP_HOST", "imap.gmail.com").strip()
@@ -33,7 +31,7 @@ DISNEY_IMAP_PORT = int(os.getenv("DISNEY_IMAP_PORT", "993"))
 
 # صيغة الحسابات الإضافية (لـ Netflix): email1:pass1,email2:pass2
 EXTRA_MAIL_ACCOUNTS = os.getenv("EXTRA_MAIL_ACCOUNTS", "")
-EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com")
+EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "30"))
@@ -458,11 +456,10 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     return False
 
 
-def send_telegram(chat_id: str, text: str, token: str = "") -> bool:
-    active_token = token or BOT_TOKEN
-    if not chat_id or not active_token:
+def send_telegram(chat_id: str, text: str) -> bool:
+    if not chat_id or not BOT_TOKEN:
         return False
-    url = f"https://api.telegram.org/bot{active_token}/sendMessage"
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     payload = json.dumps({
         "chat_id": chat_id,
         "text": text,
@@ -565,15 +562,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 changed = True
                 continue
 
-            if service == "disney":
-                title_header = "🏰 Disney+"
-                target_group_id = DISNEY_GROUP_CHAT_ID
-                active_token = DISNEY_BOT_TOKEN or BOT_TOKEN
-            else:
-                title_header = "🎬 Netflix"
-                target_group_id = GROUP_CHAT_ID
-                active_token = BOT_TOKEN
-
+            title_header = "🏰 Disney+" if service == "disney" else "🎬 Netflix"
             code_line = f"\n🔑 الكود: {code}" if code else ""
             link_line = f"\n🔗 الرابط:\n{link}" if link else ""
 
@@ -585,11 +574,11 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 f"{link_line}"
             )
 
-            sent_group = send_telegram(target_group_id, text, active_token)
+            sent_group = send_telegram(GROUP_CHAT_ID, text)
             if service == "disney":
-                sent_private = send_telegram(PRIVATE_CHAT_ID, text, active_token) if DISNEY_SEND_PRIVATE else False
+                sent_private = send_telegram(PRIVATE_CHAT_ID, text) if DISNEY_SEND_PRIVATE else False
             else:
-                sent_private = send_telegram(PRIVATE_CHAT_ID, text, active_token)
+                sent_private = send_telegram(PRIVATE_CHAT_ID, text)
 
             if sent_group or sent_private:
                 sent_ids.add(msg_uid)
