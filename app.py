@@ -3,6 +3,7 @@ import email
 from email.header import decode_header
 import quopri
 import base64
+import hashlib
 import html as html_lib
 import os
 import re
@@ -35,7 +36,8 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "30"))
-CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "120"))
+# افتراضياً 24 ساعة لمنع تكرار نفس الكود أو الرابط لنفس الحساب
+CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "86400"))
 STATE_FILE = "sent_messages.json"
 
 IMAGE_EXTENSIONS_PATTERN = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$", re.I)
@@ -167,32 +169,44 @@ def load_state() -> tuple[set, dict]:
 
 def save_state(sent_ids: set, recent_codes: dict) -> None:
     now = time.time()
+    max_age = max(CODE_COOLDOWN_SEC * 2, 86400)
     cleaned_codes = {
         k: ts for k, ts in recent_codes.items()
-        if isinstance(ts, (int, float)) and (now - ts) < max(CODE_COOLDOWN_SEC * 2, 120)
+        if isinstance(ts, (int, float)) and (now - ts) < max_age
     }
     payload = {
-        "sent_ids": list(sent_ids)[-2000:],
+        "sent_ids": list(sent_ids)[-3000:],
         "recent_codes": cleaned_codes,
     }
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
 
-def is_duplicate_code(service: str, account_email: str, code: str, recent_codes: dict) -> bool:
-    if CODE_COOLDOWN_SEC <= 0 or not code or not account_email or account_email == "غير معروف":
+def make_dedup_key(service: str, account_email: str, code: str, link: str, subject: str) -> str:
+    acc_part = (account_email or "unknown").strip().lower()
+    if code:
+        return f"{service}:{acc_part}:code:{code.strip()}"
+    if link:
+        link_hash = hashlib.sha256(link.strip().encode("utf-8")).hexdigest()[:16]
+        return f"{service}:{acc_part}:link:{link_hash}"
+    subj_hash = hashlib.sha256((subject or "").strip().lower().encode("utf-8")).hexdigest()[:16]
+    return f"{service}:{acc_part}:subj:{subj_hash}"
+
+
+def is_duplicate_event(service: str, account_email: str, code: str, link: str, subject: str, recent_codes: dict) -> bool:
+    if CODE_COOLDOWN_SEC <= 0:
         return False
-    key = f"{service}:{account_email.lower()}:{code}"
+    key = make_dedup_key(service, account_email, code, link, subject)
     last_ts = recent_codes.get(key)
     if isinstance(last_ts, (int, float)) and (time.time() - last_ts) < CODE_COOLDOWN_SEC:
         return True
     return False
 
 
-def record_code(service: str, account_email: str, code: str, recent_codes: dict) -> None:
-    if CODE_COOLDOWN_SEC <= 0 or not code or not account_email or account_email == "غير معروف":
+def record_event(service: str, account_email: str, code: str, link: str, subject: str, recent_codes: dict) -> None:
+    if CODE_COOLDOWN_SEC <= 0:
         return
-    key = f"{service}:{account_email.lower()}:{code}"
+    key = make_dedup_key(service, account_email, code, link, subject)
     recent_codes[key] = time.time()
 
 
@@ -362,10 +376,12 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
     return ""
 
 
-def extract_account_email(headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
-    raw_emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", f"{headers_text}\n{subject}\n{body}\n{html_body}")
+def extract_account_email(service: str, headers_text: str, subject: str, body: str, html_body: str, my_email: str) -> str:
+    # في وضع ديزني، نتجاهل أي إيميلات مذكورة في سياق Netflix لتفادي الخلط
+    scoped_text = f"{headers_text}\n{subject}\n{body}\n{html_body}"
+    raw_emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", scoped_text)
     all_emails = [e for e in raw_emails if not IMAGE_EXTENSIONS_PATTERN.search(e)]
-    my_lower = my_email.lower()
+    my_lower = (my_email or "").lower()
 
     for cand in all_emails:
         c_low = cand.lower()
@@ -427,10 +443,15 @@ def extract_disney_link(full_content: str) -> str:
 
 
 def detect_service(mode: str, full_content: str) -> str:
+    # تفرقة صارمة حسب وضع الحساب حتى لا تتداخل رسائل ديزني ونيتفلكس
     if mode == "disney":
-        return "disney" if DISNEY_PATTERN.search(full_content) else ""
-    if re.search(r"netflix", full_content, re.I):
-        return "netflix"
+        if DISNEY_PATTERN.search(full_content) and not re.search(r"netflix\.com", full_content, re.I):
+            return "disney"
+        return ""
+    if mode == "netflix":
+        if re.search(r"netflix", full_content, re.I) and not DISNEY_PATTERN.search(full_content):
+            return "netflix"
+        return ""
     return ""
 
 
@@ -544,7 +565,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 changed = True
                 continue
 
-            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
+            account_email = extract_account_email(service, headers_blob, subject, body, html_body, user)
 
             cleaned_joined = normalize_digits(clean_html_for_code(html_body) + " " + body)
             sample_nums = [
@@ -557,7 +578,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 extra_info = f" | sample_text={compact_sample!r}"
             print(f"[DEBUG] svc={service} | email={account_email} | subj={subject} | code={code or 'EMPTY'} | nums={sample_nums[:6]}{extra_info}")
 
-            if is_duplicate_code(service, account_email, code, recent_codes):
+            if is_duplicate_event(service, account_email, code, link, subject, recent_codes):
                 sent_ids.add(msg_uid)
                 changed = True
                 continue
@@ -582,7 +603,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
 
             if sent_group or sent_private:
                 sent_ids.add(msg_uid)
-                record_code(service, account_email, code, recent_codes)
+                record_event(service, account_email, code, link, subject, recent_codes)
                 changed = True
 
         return changed
