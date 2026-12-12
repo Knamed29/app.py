@@ -52,12 +52,22 @@ EMAIL_CHANGE_BLOCK_PATTERN = re.compile(
     re.I,
 )
 
+NEW_LOGIN_DEVICE_BLOCK_PATTERN = re.compile(
+    r"(?:"
+    r"new\s+login\s+to\s+disney\+|noticed\s+a\s+new\s+login\s+to\s+disney\+|"
+    r"a\s+new\s+device\s+is\s+using\s+your\s+account|new\s+device\s+signed\s+in|"
+    r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|"
+    r"un\s+nuovo\s+dispositivo\s+(?:sta|stanno)\s+usando\s+il\s+tuo\s+account|nuovo\s+dispositivo|"
+    r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|un\s+dispositivo\s+nuevo\s+est[aá]\s+usando\s+tu\s+cuenta"
+    r")",
+    re.I,
+)
+
 BLOCKED_SENDERS_PATTERN = re.compile(
     r"(?:stream\.max\.com|surfshark\.com|samsung\.com|no-reply@google\.com|espn@mktg\.espnmail\.com|@(?:\w+\.)?espnmail\.com|@(?:\w+\.)?espn\.com)",
     re.I,
 )
 
-# إعدادات الحظر لـ Netflix كما كانت في السابق
 NETFLIX_BLOCKED_PATTERNS = [
     re.compile(r"account\s+on\s+hold|update\s+required\s*[–-]\s*netflix\s+account|simplemember/accountpayment|accountpayment|payment[\s_-]?method|update\s+your\s+payment", re.I),
     re.compile(r"cuenta\s+suspendida|suspensi[oó]n\s+de\s+cuenta|actualizar\s+(?:tu\s+)?pago|compte\s+suspendu|mettre\s+[àa]\s+jour\s+votre\s+paiement", re.I),
@@ -70,14 +80,11 @@ NETFLIX_BLOCKED_PATTERNS = [
     re.compile(r"protection\s+par\s+code\s+PIN|code\s+PIN\s+du\s+profil|profil(?:e)?[\s-]?PIN|PIN[\s-]?(?:protection|lock|activ[ée]+|gesetzt|aktualisiert|enabled|disabled|changed)", re.I),
     re.compile(r"c[oó]digo\s+PIN\s+del\s+perfil|c[oó]digo\s+PIN\s+do\s+perfil|codice\s+PIN\s+del\s+profilo|رمز\s*PIN\s*(?:للملف|الملف)", re.I),
     EMAIL_CHANGE_BLOCK_PATTERN,
-    re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
-    re.compile(r"un\s+nuovo\s+dispositivo\s+(sta|stanno)\s+usando\s+il\s+tuo\s+account|nuovo\s+dispositivo", re.I),
-    re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|un\s+dispositivo\s+nuevo\s+est[aá]\s+usando\s+tu\s+cuenta", re.I),
+    NEW_LOGIN_DEVICE_BLOCK_PATTERN,
     re.compile(r"confirmation\s*:\s*votre\s+foyer\s+netflix\s+a\s+[ée]t[ée]\s+confirm[ée]|your\s+netflix\s+household\s+has\s+been\s+confirmed|تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
     re.compile(r"\breminder\s*:|\brappel\s*:|\brecordatorio\s*:|\bتذكير\s*:", re.I),
 ]
 
-# إعدادات السماح لـ Netflix كما كانت في السابق
 NETFLIX_ALLOWED_PATTERNS = [
     re.compile(r"enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*(code|link)?|approve\s+sign[\s-]?in|requested\s+a\s+sign[\s-]?in|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
     re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
@@ -90,11 +97,11 @@ NETFLIX_ALLOWED_PATTERNS = [
 ]
 
 HOUSEHOLD_PATTERN = re.compile(
-    r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|hogar|resid[eê]ncia|haushalt|nucleo\s+domestico",
+    r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|hogar|resid[eê]ncia|haushalt|nucleo\s+domestico|update\s+your\s+netflix\s+household",
     re.I,
 )
 
-DISNEY_PATTERN = re.compile(r"disney\s*\+|disneyplus\.com|@disney\.com|@mail\.disneyplus\.com", re.I)
+DISNEY_PATTERN = re.compile(r"disney\s*\+|disneyplus\.com|@disney\.com|@mail\.disneyplus\.com|@mail2\.disneyplus\.com", re.I)
 
 INVALID_CODE_YEARS = {"2023", "2024", "2025", "2026", "2027", "2028"}
 
@@ -290,6 +297,10 @@ def collect_email_number_tokens(text: str) -> set[str]:
         local_part = addr.split("@", 1)[0]
         for num_seq in re.findall(r"\d{2,}", normalize_digits(local_part)):
             forbidden.add(num_seq)
+    for time_match in re.findall(r"\b\d{1,2}:\d{2}(?:\s*(?:AM|PM|GMT|UTC))?\b", normalize_digits(text or ""), flags=re.I):
+        digits_only = re.sub(r"\D+", "", time_match)
+        if digits_only:
+            forbidden.add(digits_only)
     return forbidden
 
 
@@ -314,7 +325,7 @@ def find_spaced_code(text: str, forbidden_nums: set[str]) -> str:
     return ""
 
 
-def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[str] | None = None) -> str:
+def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[str] | None = None, is_household: bool = False) -> str:
     if forbidden_nums is None:
         forbidden_nums = set()
 
@@ -341,6 +352,10 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
             cand = re.sub(r"\D+", "", raw_cand)
             if is_valid_code_candidate(cand, forbidden_nums):
                 return cand
+
+    # في رسائل التحقق/تحديث المنزل لا نلتقط أرقاماً عشوائية من النص أو HTML لأن المطلوب هو الرابط
+    if is_household:
+        return ""
 
     subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and is_valid_code_candidate(subj_match.group(1), forbidden_nums):
@@ -420,16 +435,14 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
         return False
 
     cleaned_all = f"{subject}\n{body}\n{clean_html_for_code(html_body)}"
-    if EMAIL_CHANGE_BLOCK_PATTERN.search(cleaned_all):
+    if EMAIL_CHANGE_BLOCK_PATTERN.search(cleaned_all) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(cleaned_all):
         return False
 
-    # إعدادات Disney+ الحالية
     if service == "disney":
         return bool(code)
 
-    # إعدادات Netflix السابقة
     if any(p.search(subject) or p.search(body) for p in NETFLIX_ALLOWED_PATTERNS):
-        return True
+        return bool(code or link)
     if code:
         return True
     if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|approve", link, re.I):
@@ -495,7 +508,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
                 continue
 
-            if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob):
+            if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(full_check_blob):
                 continue
 
             if mode == "netflix" and any(p.search(full_check_blob) for p in NETFLIX_BLOCKED_PATTERNS):
@@ -507,9 +520,13 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 continue
 
             forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
-            is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
-            code = extract_code(subject, body, html_body, forbidden_nums)
+            is_household = bool(HOUSEHOLD_PATTERN.search(full_content))
+            code = extract_code(subject, body, html_body, forbidden_nums, is_household=is_household)
             link = "" if service == "disney" else extract_netflix_link(full_content, is_household)
+
+            # في رسائل المنزل نُفضّل الرابط إن وُجد ولا نُرسل كوداً إلا إذا لم يوجد رابط وكان هناك كود حقيقي
+            if is_household and link:
+                code = ""
 
             if not is_allowed_message(service, subject, body, html_body, code, link):
                 continue
