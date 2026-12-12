@@ -119,7 +119,7 @@ BLOCKED_PATTERNS = [
 
 ALLOWED_PATTERNS = [
     re.compile(r"enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*(code|link)?|approve\s+sign[\s-]?in|requested\s+a\s+sign[\s-]?in|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
-    re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
+    re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location|haushalt|reise-?code|haushaltsbest[äa]tigung|mit\s+diesem\s+code\s+verifizieren|auf\s+ihr\s+konto\s+zugreifen", re.I),
     re.compile(r"ingresa\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|introduce\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|escribe\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+de\s+verificaci[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
     re.compile(r"digite\s+este\s+c[oó]digo\s+para\s+entrar|insira\s+este\s+c[oó]digo\s+para\s+entrar|saisissez\s+ce\s+code\s+pour\s+vous\s+connecter|code\s+de\s+connexion|code\s+de\s+v[ée]rification|code\s+[àa]\s+usage\s+unique", re.I),
     re.compile(r"gib\s+diesen\s+code\s+ein,\s*um\s+dich\s+anzumelden|anmeldecode|best[aä]tigungscode|einmalcode|inserisci\s+questo\s+codice\s+per\s+accedere|codice\s+di\s+accesso|codice\s+di\s+verifica|codice\s+monouso", re.I),
@@ -129,7 +129,7 @@ ALLOWED_PATTERNS = [
 ]
 
 HOUSEHOLD_PATTERN = re.compile(
-    r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|hogar|resid[eê]ncia|haushalt|nucleo\s+domestico",
+    r"household|foyer|المنزل|الأسرة|الاسرة|primary[\s-]?location|hogar|resid[eê]ncia|haushalt|nucleo\s+domestico|reise-?code",
     re.I,
 )
 
@@ -416,11 +416,13 @@ def extract_account_email(headers_text: str, subject: str, body: str, html_body:
 
 def extract_netflix_link(full_content: str, is_household: bool) -> str:
     unescaped_content = html_lib.unescape(full_content or "")
-    raw_links = re.findall(r"https?://(?:[\w-]+\.)?netflix\.com/[^\s<>\")\]']+", unescaped_content, re.I)
+    # التقاط الروابط حتى لو كانت داخل علامات اقتباس أو ترميز HTML
+    raw_links = re.findall(r"https?://(?:[\w.-]+\.)?netflix\.com[^\s<>\")\]']*", unescaped_content, re.I)
     unique_links = []
     for link in raw_links:
-        clean = re.sub(r"[.,;]+$", "", link)
-        if re.search(r"\[object", clean, re.I):
+        clean = re.sub(r"[.,;\"']+.*$", "", link)
+        clean = re.sub(r"[.,;]+$", "", clean)
+        if not clean or re.search(r"\[object|unsubscribe|help\.netflix|privacy|terms|cookie", clean, re.I):
             continue
         if clean not in unique_links:
             unique_links.append(clean)
@@ -430,14 +432,17 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
 
     if is_household:
         for u in unique_links:
-            if re.search(r"update-primary-location|household|primary-location", u, re.I) and not re.search(r"password|reset", u, re.I):
+            if re.search(r"update-primary-location|household|primary-location|travel|verify", u, re.I) and not re.search(r"password|reset", u, re.I):
                 return u
         for u in unique_links:
             if not re.search(r"password|reset", u, re.I):
                 return u
     else:
         for u in unique_links:
-            if re.search(r"password|reset|verify|signin|sign-in|login|code|approve|accountaccess", u, re.I):
+            if re.search(r"accountaccess|verify|signin|sign-in|login|code|approve|household|update-primary-location", u, re.I):
+                return u
+        for u in unique_links:
+            if not re.search(r"password|reset", u, re.I):
                 return u
 
     return unique_links[0]
@@ -469,11 +474,14 @@ def is_allowed_message(service: str, subject: str, body: str, html_body: str, co
     if PROMO_BLOCK_PATTERN.search(cleaned_all):
         return False
 
+    if code:
+        return True
+
+    if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|primary-location|approve|code", link, re.I):
+        return True
+
     if any(p.search(subject) or p.search(body) or p.search(cleaned_all) for p in ALLOWED_PATTERNS):
         return bool(code or link)
-
-    if link and re.search(r"accountaccess|verify|signin|sign-in|login|update-primary-location|household|approve", link, re.I):
-        return True
 
     return False
 
@@ -562,7 +570,14 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
                 continue
 
             title_header = "🏰 Disney+" if service == "disney" else "🎬 Netflix"
-            if code:
+            if code and link and service == "netflix":
+                text = (
+                    f"{title_header}\n"
+                    f"📧 الإيميل: {account_email}\n"
+                    f"🔑 الكود: {code}\n"
+                    f"🔗 الرابط:\n{link}"
+                )
+            elif code:
                 text = (
                     f"{title_header}\n"
                     f"📧 الإيميل: {account_email}\n"
