@@ -84,14 +84,23 @@ ALLOWED_PATTERNS = [
     re.compile(r"введите\s+этот\s+код,\s+чтобы\s+войти|код\s*(входа|подтверждения)|ログインするにはこのコードを入力してください|로그인하려면\s*이\s*코드를\s*입력하세요|输入此代码即可登录|輸入此代碼即可登入", re.I),
 ]
 
-# أنماط Disney+ المسموحة فقط: تسجيل الدخول أو تغيير/إعادة تعيين كلمة المرور
+# أنماط Disney+ المسموحة فقط بجميع اللغات: تسجيل الدخول أو تغيير/إعادة تعيين كلمة المرور
 DISNEY_ALLOWED_INTENT_PATTERN = re.compile(
     r"(?:"
     r"sign[\s-]?in|log[\s-]?in|one[\s-]?time\s*(?:passcode|code)|passcode|verify\s+your\s+identity|"
     r"reset\s+(?:your\s+)?password|change\s+(?:your\s+)?password|password\s+(?:reset|change)|forgot\s+(?:your\s+)?password|"
-    r"iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+acceso|restablecer\s+(?:tu\s+)?contrase[nñ]a|cambiar\s+(?:tu\s+)?contrase[nñ]a|"
-    r"connexion|code\s+[àa]\s+usage\s+unique|r[ée]initialiser\s+(?:votre\s+)?mot\s+de\s+passe|modifier\s+(?:votre\s+)?mot\s+de\s+passe|"
-    r"تسجيل\s*الدخول|رمز\s*الدخول|رمز\s*لمرة\s*واحدة|إعادة\s*تعيين\s*كلمة\s*المرور|تغيير\s*كلمة\s*المرور|نسيت\s*كلمة\s*المرور"
+    r"iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+acceso|restablecer\s+(?:tu\s+)?contrase[nñ]a|cambiar\s+(?:tu\s+)?contrase[nñ]a|nueva\s+contrase[nñ]a|"
+    r"connexion|code\s+[àa]\s+usage\s+unique|r[ée]initialiser\s+(?:votre\s+)?mot\s+de\s+passe|modifier\s+(?:votre\s+)?mot\s+de\s+passe|nouveau\s+mot\s+de\s+passe|"
+    r"anmelden|anmeldecode|einmalcode|passwort\s+(?:zur[uü]cksetzen|[äa]ndern)|neues\s+passwort|"
+    r"accedere|codice\s+di\s+accesso|codice\s+monouso|reimposta(?:re)?\s+(?:la\s+)?password|cambia(?:re)?\s+(?:la\s+)?password|"
+    r"entrar|c[oó]digo\s+de\s+acesso|redefinir\s+(?:a\s+)?senha|alterar\s+(?:a\s+)?senha|nova\s+senha|"
+    r"oturum\s+a[cç]ma|tek\s+kullan[ıi]ml[ıi]k\s+kod|[sş]ifre\s+(?:s[ıi]f[ıi]rlama|de[gğ]i[sş]tirme)|yeni\s+[sş]ifre|"
+    r"zalogowa[cć]|kod\s+logowania|jednorazowy\s+kod|zresetuj\s+has[lł]o|zmie[nń]\s+has[lł]o|"
+    r"تسجيل\s*الدخول|رمز\s*الدخول|رمز\s*لمرة\s*واحدة|إعادة\s*تعيين\s*كلمة\s*المرور|تغيير\s*كلمة\s*المرور|نسيت\s*كلمة\s*المرور|كلمة\s*مرور\s*جديدة|"
+    r"войти|код\s*входа|одноразовый\s*код|сброс\s*пароля|изменить\s*пароль|"
+    r"ログイン|ワンタイム|パスワード.*(?:リセット|変更)|"
+    r"로그인|일회용.*코드|비밀번호.*(?:재설정|변경)|"
+    r"登录|登入|一次性.*(?:验证码|密码)|重置密码|更改密码|重設密碼|變更密碼"
     r")",
     re.I,
 )
@@ -271,8 +280,12 @@ def extract_bodies(msg) -> tuple[str, str]:
 
 
 def normalize_digits(text: str) -> str:
-    ar_map = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-    return text.translate(ar_map)
+    # تحويل الأرقام العربية والفارسية والشرقية إلى أرقام لاتينية قياسية
+    trans_map = str.maketrans(
+        "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９",
+        "012345678901234567890123456789",
+    )
+    return text.translate(trans_map)
 
 
 def clean_html_for_code(html_body: str) -> str:
@@ -297,7 +310,7 @@ def collect_email_number_tokens(text: str) -> set[str]:
 
 
 def is_valid_code_candidate(cand: str, forbidden_nums: set[str]) -> bool:
-    if not cand or not (4 <= len(cand) <= 6):
+    if not cand or not (4 <= len(cand) <= 8):
         return False
     if cand in INVALID_CODE_YEARS:
         return False
@@ -310,7 +323,7 @@ def is_valid_code_candidate(cand: str, forbidden_nums: set[str]) -> bool:
 
 
 def find_spaced_code(text: str, forbidden_nums: set[str]) -> str:
-    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,12}\d){3,5})(?:[^\d]|$)", text):
+    for m in re.finditer(r"(?:^|[^\d])(\d(?:[ \t\r\n\-–—|•·:]{1,12}\d){3,7})(?:[^\d]|$)", text):
         cand = re.sub(r"\D+", "", m.group(1))
         if is_valid_code_candidate(cand, forbidden_nums):
             return cand
@@ -328,15 +341,18 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
     norm_body = normalize_digits(no_urls_body)
     norm_html = normalize_digits(stripped_html)
 
+    # 1. البحث عن أكواد مفصولة بمسافات أو فواصل متعددة اللغات
     for source in (norm_body, norm_html, norm_subject):
         spaced_code = find_spaced_code(source, forbidden_nums)
         if spaced_code:
             return spaced_code
 
+    # 2. البحث عن كود مجاور لكلمات تدل على الرمز أو التحقق أو الدخول في مختلف اللغات
     kw_pattern = (
-        r"(?:code|c[oó]digo|kod|codice|رمز|كود|sign[\s-]?in|verification|v[ée]rification|login|passcode|otp|one[\s-]?time|tempor[aá]rio|مؤقت|"
-        r"inicio\s+de\s+sesi[oó]n|connexion|anmeldung|acceso|entrar|oturum|logowania|код|コード|코드|代码)"
-        r"[^\d\n]{0,80}(\d(?:[ \t\r\n\-–—]*\d){3,5})"
+        r"(?:code|c[oó]digo|kod|codice|senha|passwort|mot\s+de\s+passe|رمز|كود|باسورد|كلمة\s+المرور|"
+        r"sign[\s-]?in|log[\s-]?in|verification|v[ée]rification|login|passcode|otp|one[\s-]?time|tempor[aá]rio|مؤقت|"
+        r"inicio\s+de\s+sesi[oó]n|connexion|anmeldung|acceso|entrar|oturum|logowania|код|пароль|コード|코드|代码|密碼)"
+        r"[^\d\n]{0,80}(\d(?:[ \t\r\n\-–—]*\d){3,7})"
     )
     for source in (norm_body, norm_html, norm_subject):
         for raw_cand in re.findall(kw_pattern, source, re.I):
@@ -344,7 +360,8 @@ def extract_code(subject: str, body: str, html_body: str, forbidden_nums: set[st
             if is_valid_code_candidate(cand, forbidden_nums):
                 return cand
 
-    subj_match = re.search(r"(?:^|[^\d])(\d{4,6})(?:[^\d]|$)", norm_subject)
+    # 3. البحث في العنوان عن رقم صالح للكود
+    subj_match = re.search(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", norm_subject)
     if subj_match and is_valid_code_candidate(subj_match.group(1), forbidden_nums):
         return subj_match.group(1)
 
@@ -474,7 +491,8 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
         mail.login(user, password)
         mail.select("INBOX")
 
-        status, data = mail.search(None, "UNSEEN")
+        # فحص آخر رسائل INBOX (ALL) حتى لو فتحت مسبقاً، مع الاعتماد على sent_messages.json لمنع التكرار
+        status, data = mail.search(None, "ALL")
         if status != "OK" or not data or not data[0]:
             return False
 
@@ -540,7 +558,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
 
             cleaned_joined = normalize_digits(clean_html_for_code(html_body) + " " + body)
             sample_nums = [
-                n for n in re.findall(r"(?:^|[^\d])(\d{4,6})(?:[^\d]|$)", cleaned_joined)
+                n for n in re.findall(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", cleaned_joined)
                 if is_valid_code_candidate(n, forbidden_nums)
             ]
             extra_info = ""
