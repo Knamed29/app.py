@@ -516,7 +516,9 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
 
 def connect_disney_imap(host: str, port: int, user: str, password: str) -> imaplib.IMAP4_SSL:
-    mail = imaplib.IMAP4_SSL(host, port, timeout=12)
+    mail = imaplib.IMAP4_SSL(host, port, timeout=25)
+    if getattr(mail, "sock", None) is not None:
+        mail.sock.settimeout(25)
     mail.login(user, password)
     mail.select("INBOX")
     return mail
@@ -757,11 +759,12 @@ def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -
                 recent_codes,
                 sent_messages,
             )
+            time.sleep(DISNEY_CHECK_INTERVAL_SEC)
         except Exception as e:
             log(f"خطأ أثناء فحص حساب Disney+ {DISNEY_EMAIL_USER}: {e}")
             close_disney_imap(mail)
             mail = None
-        time.sleep(DISNEY_CHECK_INTERVAL_SEC)
+            time.sleep(min(max(DISNEY_CHECK_INTERVAL_SEC, 3), 5))
 
 
 class HealthHandler(BaseHTTPRequestHandler):
