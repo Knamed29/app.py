@@ -34,12 +34,13 @@ EXTRA_MAIL_ACCOUNTS = os.getenv("EXTRA_MAIL_ACCOUNTS", "")
 EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
-# فحص سريع كل 15 ثانية ليصل الإيميل خلال نصف دقيقة
-CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "15"))
+# فحص سريع كل 5 ثوانٍ مع إبقاء اتصالات IMAP مفتوحة وفحص كل حساب في خيط مستقل
+CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "5"))
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
 STATE_FILE = "sent_messages.json"
 
+STATE_LOCK = threading.Lock()
 IMAGE_EXTENSIONS_PATTERN = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$", re.I)
 
 BLOCKED_SENDERS_PATTERN = re.compile(
@@ -493,206 +494,223 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:
             return 200 <= resp.status < 300
     except Exception as e:
         print(f"فشل الإرسال إلى {chat_id}: {e}")
         return False
 
 
-def process_disney_account(host: str, port: int, user: str, password: str, sent_messages: dict) -> bool:
-    mail = imaplib.IMAP4_SSL(host, port)
-    changed = False
+def connect_imap(host: str, port: int, user: str, password: str) -> imaplib.IMAP4_SSL:
+    mail = imaplib.IMAP4_SSL(host, port, timeout=10)
+    mail.login(user, password)
+    mail.select("INBOX")
+    return mail
+
+
+def close_imap(mail) -> None:
+    if mail is None:
+        return
     try:
-        mail.login(user, password)
-        mail.select("INBOX")
+        mail.logout()
+    except Exception:
+        pass
 
-        status, data = mail.search(None, "ALL")
-        if status != "OK" or not data or not data[0]:
-            return False
 
-        msg_nums = data[0].split()[-10:]
+def process_disney_account(mail, user: str, sent_messages: dict) -> bool:
+    changed = False
+    status, data = mail.search(None, "ALL")
+    if status != "OK" or not data or not data[0]:
+        return False
 
-        for num in msg_nums:
-            status, msg_data = mail.fetch(num, "(RFC822)")
-            if status != "OK" or not msg_data or not msg_data[0]:
-                continue
+    msg_nums = data[0].split()[-5:]
 
-            raw_bytes = msg_data[0][1]
-            msg = email.message_from_bytes(raw_bytes)
+    for num in msg_nums:
+        status, msg_data = mail.fetch(num, "(RFC822)")
+        if status != "OK" or not msg_data or not msg_data[0]:
+            continue
 
-            subject = decode_mime_words(msg.get("Subject") or "")
-            from_addr = decode_mime_words(msg.get("From") or "")
-            headers_blob = "\n".join([
-                from_addr,
-                decode_mime_words(msg.get("To") or ""),
-                decode_mime_words(msg.get("Reply-To") or ""),
-                decode_mime_words(msg.get("Delivered-To") or ""),
-                decode_mime_words(msg.get("X-Forwarded-To") or ""),
-                decode_mime_words(msg.get("X-Original-To") or ""),
-            ])
+        raw_bytes = msg_data[0][1]
+        msg = email.message_from_bytes(raw_bytes)
 
-            body, html_body = extract_bodies(msg)
-            full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
+        subject = decode_mime_words(msg.get("Subject") or "")
+        from_addr = decode_mime_words(msg.get("From") or "")
+        headers_blob = "\n".join([
+            from_addr,
+            decode_mime_words(msg.get("To") or ""),
+            decode_mime_words(msg.get("Reply-To") or ""),
+            decode_mime_words(msg.get("Delivered-To") or ""),
+            decode_mime_words(msg.get("X-Forwarded-To") or ""),
+            decode_mime_words(msg.get("X-Original-To") or ""),
+        ])
 
-            if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
-                continue
+        body, html_body = extract_bodies(msg)
+        full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
 
-            if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(full_check_blob):
-                continue
+        if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
+            continue
 
-            full_content = f"{subject}\n{body}\n{html_body}"
-            if not DISNEY_PATTERN.search(full_content) or re.search(r"netflix\.com", full_content, re.I):
-                continue
+        if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(full_check_blob):
+            continue
 
-            forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
-            code = extract_disney_code(subject, body, html_body, forbidden_nums)
-            if not code:
-                continue
+        full_content = f"{subject}\n{body}\n{html_body}"
+        if not DISNEY_PATTERN.search(full_content) or re.search(r"netflix\.com", full_content, re.I):
+            continue
 
-            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
+        forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
+        code = extract_disney_code(subject, body, html_body, forbidden_nums)
+        if not code:
+            continue
+
+        account_email = extract_account_email(headers_blob, subject, body, html_body, user)
+        with STATE_LOCK:
             msg_keys = build_disney_message_keys(user, msg, subject, account_email, code, raw_bytes)
             if is_disney_message_already_sent(msg_keys, sent_messages):
                 continue
 
-            text = (
-                f"🏰 Disney+\n"
-                f"📧 الإيميل: {account_email}\n"
-                f"🔑 الكود: {code}"
-            )
+        text = (
+            f"🏰 Disney+\n"
+            f"📧 الإيميل: {account_email}\n"
+            f"🔑 الكود: {code}"
+        )
 
-            sent_group = send_telegram(GROUP_CHAT_ID, text)
-            sent_private = send_telegram(PRIVATE_CHAT_ID, text) if DISNEY_SEND_PRIVATE else False
+        sent_group = send_telegram(GROUP_CHAT_ID, text)
+        sent_private = send_telegram(PRIVATE_CHAT_ID, text) if DISNEY_SEND_PRIVATE else False
 
-            if sent_group or sent_private:
+        if sent_group or sent_private:
+            with STATE_LOCK:
                 mark_disney_message_sent(msg_keys, sent_messages)
-                changed = True
+            changed = True
 
-        return changed
-    finally:
-        try:
-            mail.logout()
-        except Exception:
-            pass
+    return changed
 
 
-def process_account(mode: str, host: str, port: int, user: str, password: str, sent_ids: set, recent_codes: dict, sent_messages: dict) -> bool:
-    if mode == "disney":
-        return process_disney_account(host, port, user, password, sent_messages)
-
-    mail = imaplib.IMAP4_SSL(host, port)
+def process_netflix_account(mail, user: str, sent_ids: set, recent_codes: dict) -> bool:
     changed = False
-    try:
-        mail.login(user, password)
-        mail.select("INBOX")
+    status, data = mail.search(None, "UNSEEN")
+    if status != "OK" or not data or not data[0]:
+        return False
 
-        status, data = mail.search(None, "UNSEEN")
-        if status != "OK" or not data or not data[0]:
-            return False
+    msg_nums = data[0].split()[-10:]
 
-        msg_nums = data[0].split()[-20:]
+    for num in msg_nums:
+        status, msg_data = mail.fetch(num, "(RFC822)")
+        if status != "OK" or not msg_data or not msg_data[0]:
+            continue
 
-        for num in msg_nums:
-            status, msg_data = mail.fetch(num, "(RFC822)")
-            if status != "OK" or not msg_data or not msg_data[0]:
-                continue
+        raw_bytes = msg_data[0][1]
+        msg = email.message_from_bytes(raw_bytes)
 
-            raw_bytes = msg_data[0][1]
-            msg = email.message_from_bytes(raw_bytes)
-
-            raw_uid = (msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
-            msg_uid = f"{user}:{raw_uid}"
+        raw_uid = (msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
+        msg_uid = f"{user}:{raw_uid}"
+        with STATE_LOCK:
             if msg_uid in sent_ids or raw_uid in sent_ids:
                 continue
 
-            subject = decode_mime_words(msg.get("Subject") or "")
-            from_addr = decode_mime_words(msg.get("From") or "")
-            headers_blob = "\n".join([
-                from_addr,
-                decode_mime_words(msg.get("To") or ""),
-                decode_mime_words(msg.get("Reply-To") or ""),
-                decode_mime_words(msg.get("Delivered-To") or ""),
-                decode_mime_words(msg.get("X-Forwarded-To") or ""),
-                decode_mime_words(msg.get("X-Original-To") or ""),
-            ])
+        subject = decode_mime_words(msg.get("Subject") or "")
+        from_addr = decode_mime_words(msg.get("From") or "")
+        headers_blob = "\n".join([
+            from_addr,
+            decode_mime_words(msg.get("To") or ""),
+            decode_mime_words(msg.get("Reply-To") or ""),
+            decode_mime_words(msg.get("Delivered-To") or ""),
+            decode_mime_words(msg.get("X-Forwarded-To") or ""),
+            decode_mime_words(msg.get("X-Original-To") or ""),
+        ])
 
-            body, html_body = extract_bodies(msg)
-            combined_text = f"{subject}\n{body}"
+        body, html_body = extract_bodies(msg)
+        combined_text = f"{subject}\n{body}"
 
-            full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
-            if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
+        full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
+        if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
+            with STATE_LOCK:
                 sent_ids.add(msg_uid)
-                changed = True
-                continue
+            changed = True
+            continue
 
-            if any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
+        if any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
+            with STATE_LOCK:
                 sent_ids.add(msg_uid)
-                changed = True
-                continue
+            changed = True
+            continue
 
-            full_content = f"{subject}\n{body}\n{html_body}"
-            is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
-            code = extract_code(subject, body, html_body)
-            link = extract_netflix_link(full_content, is_household)
+        full_content = f"{subject}\n{body}\n{html_body}"
+        is_household = bool(HOUSEHOLD_PATTERN.search(combined_text))
+        code = extract_code(subject, body, html_body)
+        link = extract_netflix_link(full_content, is_household)
 
-            if not is_allowed_message(subject, body, full_content, code, link):
-                continue
+        if not is_allowed_message(subject, body, full_content, code, link):
+            continue
 
-            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
+        account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
+        with STATE_LOCK:
             if is_duplicate_code(account_email, code, recent_codes):
                 sent_ids.add(msg_uid)
                 changed = True
                 continue
 
-            code_line = f"\n🔑 الكود: {code}" if code else ""
-            link_line = f"\n🔗 الرابط:\n{link}" if link else ""
+        code_line = f"\n🔑 الكود: {code}" if code else ""
+        link_line = f"\n🔗 الرابط:\n{link}" if link else ""
 
-            text = (
-                f"🎬 Netflix\n"
-                f"📧 الإيميل: {account_email}\n"
-                f"📌 {subject}"
-                f"{code_line}"
-                f"{link_line}"
-            )
+        text = (
+            f"🎬 Netflix\n"
+            f"📧 الإيميل: {account_email}\n"
+            f"📌 {subject}"
+            f"{code_line}"
+            f"{link_line}"
+        )
 
-            sent_group = send_telegram(GROUP_CHAT_ID, text)
-            sent_private = send_telegram(PRIVATE_CHAT_ID, text)
+        sent_group = send_telegram(GROUP_CHAT_ID, text)
+        sent_private = send_telegram(PRIVATE_CHAT_ID, text)
 
-            if sent_group or sent_private:
+        if sent_group or sent_private:
+            with STATE_LOCK:
                 sent_ids.add(msg_uid)
                 record_code(account_email, code, recent_codes)
-                changed = True
+            changed = True
 
-        return changed
-    finally:
-        try:
-            mail.logout()
-        except Exception:
-            pass
+    return changed
 
 
-def process_once(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
-    any_changed = False
-    for mode, host, port, user, password in get_accounts():
-        try:
-            if process_account(mode, host, port, user, password, sent_ids, recent_codes, sent_messages):
-                any_changed = True
-        except Exception as e:
-            print(f"خطأ أثناء فحص الحساب {user}: {e}")
-    if any_changed:
-        save_state(sent_ids, recent_codes, sent_messages)
-
-
-def worker_loop():
-    sent_ids, recent_codes, sent_messages = load_state()
-    print("بدأ تشغيل حلقة مراقبة أكواد Netflix و Disney+ بشكل مستمر 24/24...")
+def account_worker(mode: str, host: str, port: int, user: str, password: str, sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
+    mail = None
     while True:
         try:
-            process_once(sent_ids, recent_codes, sent_messages)
+            if mail is None:
+                mail = connect_imap(host, port, user, password)
+            else:
+                typ, _ = mail.noop()
+                if typ != "OK":
+                    close_imap(mail)
+                    mail = connect_imap(host, port, user, password)
+
+            changed = (
+                process_disney_account(mail, user, sent_messages)
+                if mode == "disney"
+                else process_netflix_account(mail, user, sent_ids, recent_codes)
+            )
+
+            if changed:
+                with STATE_LOCK:
+                    save_state(sent_ids, recent_codes, sent_messages)
         except Exception as e:
-            print(f"خطأ أثناء الفحص: {e}")
+            print(f"خطأ أثناء فحص الحساب {user}: {e}")
+            close_imap(mail)
+            mail = None
         time.sleep(CHECK_INTERVAL_SEC)
+
+
+def start_workers(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
+    accounts = get_accounts()
+    print(f"بدأ تشغيل مراقبة {len(accounts)} حساب/حسابات لـ Netflix و Disney+...")
+    for mode, host, port, user, password in accounts:
+        t = threading.Thread(
+            target=account_worker,
+            args=(mode, host, port, user, password, sent_ids, recent_codes, sent_messages),
+            daemon=True,
+        )
+        t.start()
 
 
 class HealthHandler(BaseHTTPRequestHandler):
@@ -707,8 +725,8 @@ class HealthHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    t = threading.Thread(target=worker_loop, daemon=True)
-    t.start()
+    sent_ids, recent_codes, sent_messages = load_state()
+    start_workers(sent_ids, recent_codes, sent_messages)
 
     port = int(os.getenv("PORT", "10000"))
     server = HTTPServer(("0.0.0.0", port), HealthHandler)
