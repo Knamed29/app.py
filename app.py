@@ -7,7 +7,6 @@ import hashlib
 import html as html_lib
 import os
 import re
-import select
 import socket
 import time
 import json
@@ -521,7 +520,7 @@ def wait_for_imap_idle(mail: imaplib.IMAP4_SSL, timeout_sec: int) -> None:
     tag = mail._new_tag()
     mail.send(tag + b" IDLE\r\n")
     sock = mail.socket()
-    sock.setblocking(False)
+    sock.setblocking(True)
     deadline = time.time() + timeout_sec
     got_continuation = False
 
@@ -530,19 +529,18 @@ def wait_for_imap_idle(mail: imaplib.IMAP4_SSL, timeout_sec: int) -> None:
             remaining = deadline - time.time()
             if remaining <= 0:
                 break
-            readable, _, _ = select.select([sock], [], [], min(remaining, 30.0))
-            if not readable:
-                continue
+            sock.settimeout(min(remaining, 25.0))
             try:
                 chunk = sock.recv(4096)
-            except (BlockingIOError, socket.error):
+            except socket.timeout:
                 continue
             if not chunk:
                 raise ConnectionError("IMAP IDLE connection closed by server")
             text = chunk.decode("utf-8", errors="ignore")
             if not got_continuation and text.startswith("+"):
                 got_continuation = True
-                continue
+                if "EXISTS" not in text and "RECENT" not in text:
+                    continue
             if "EXISTS" in text or "RECENT" in text:
                 break
     finally:
@@ -742,7 +740,8 @@ def netflix_account_idle_loop(host: str, port: int, user: str, password: str, se
             mail.select("INBOX")
 
             while True:
-                process_netflix_mailbox(mail, user, sent_ids, recent_codes, sent_messages)
+                while process_netflix_mailbox(mail, user, sent_ids, recent_codes, sent_messages):
+                    pass
                 wait_for_imap_idle(mail, NETFLIX_IDLE_TIMEOUT_SEC)
         except Exception as e:
             log(f"[NETFLIX] إعادة اتصال IMAP IDLE لحساب {user}: {e}")
@@ -769,7 +768,8 @@ def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -
             mail.select("INBOX")
 
             while True:
-                process_disney_mailbox(mail, DISNEY_EMAIL_USER, sent_ids, recent_codes, sent_messages)
+                while process_disney_mailbox(mail, DISNEY_EMAIL_USER, sent_ids, recent_codes, sent_messages):
+                    pass
                 wait_for_imap_idle(mail, DISNEY_IDLE_TIMEOUT_SEC)
         except Exception as e:
             log(f"[DISNEY] إعادة اتصال IMAP IDLE لحساب {DISNEY_EMAIL_USER}: {e}")
