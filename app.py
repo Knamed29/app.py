@@ -53,6 +53,17 @@ BLOCKED_SENDERS_PATTERN = re.compile(
     re.I,
 )
 
+NETFLIX_PASSWORD_RESET_BLOCK_PATTERN = re.compile(
+    r"(?:"
+    r"complete\s+your\s+password\s+reset\s+request|"
+    r"complete\s+your\s+password\s+reset|"
+    r"password\s+reset\s+request|"
+    r"reset\s+your\s+password|"
+    r"reset\s+password"
+    r")",
+    re.I,
+)
+
 EMAIL_CHANGE_BLOCK_PATTERN = re.compile(
     r"(?:"
     r"change\s+(?:your\s+)?email|email\s+(?:address\s+)?change|update\s+(?:your\s+)?email|new\s+email\s+address|"
@@ -123,7 +134,7 @@ ALLOWED_PATTERNS = [
     re.compile(r"introdu\s+acest\s+cod\s+pentru\s+a\s+te\s+conecta|zadejte\s+tento\s+k[oó]d\s+pro\s+p[rř]ihl[aá][sš]en[ií]|[ií]rja\s+be\s+ezt\s+a\s+k[oó]dot\s+a\s+bejelentkez[eé]shez|εισάγετε\s+αυτόν\s+τον\s+κωδικό\s+για\s+να\s+συνδεθείτε|cod\s+de\s+conectare|cod\s+temporar|locuin[tț][aă]|p[rř]ihlašovac[ií]\s+k[oó]d|do[cč]asn[yý]\s+k[oó]d|dom[aá]cnost|confirmat[aă]|potvrzena|meger[oő]s[ií]tve|επιβεβαιώθηκε", re.I),
     re.compile(r"bejelentkez[eé]si\s+k[oó]d|ideiglenes\s+k[oó]d|h[aá]ztart[aá]s|κωδικός\s+σύνδεσης|προσωρινός\s+κωδικός|νοικοκυριό", re.I),
     re.compile(r"masukkan\s+kode\s+ini\s+untuk\s+masuk|nh[aậ]p\s+m[aã]\s+n[àa]y\s+[đd][ểe]\s+[đd][aă]ng\s+nh[aậ]p|ป้อนรหัสนี้เพื่อเข้าสู่ระบบ|kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน|dikonfirmasi|x[aá]c\s+nh[aậ]n|ยืนยันแล้ว", re.I),
-    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول|تأكيد|تاكيد", re.I),
+    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول|تأكيد|تاكيد", re.I),
     re.compile(r"введите\s+этот\s+код,\s+чтобы\s+войти|введіть\s+цей\s+код,\s+щоб\s+увійти|код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство|подтверждено|підтверджено", re.I),
     re.compile(r"ログインするにはこのコードを入力してください|로그인하려면\s*이\s*코드를\s*입력하세요|输入此代码即可登录|輸入此代碼即可登入|ログインコード|一時コード|世帯|로그인\s*코드|임시\s*코드|가구|登录代码|臨時代碼|临时代码|同住家庭|確認されました|완료되었습니다|已确认|已確認", re.I),
 ]
@@ -460,7 +471,7 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
         clean = re.sub(r"[.,;]+$", "", link).strip()
         clean = re.sub(r"^https?://", "https://", clean, flags=re.I)
         clean = re.sub(r"&g(?=[^=&\s]+)", "&g=", clean, flags=re.I)
-        if not clean or re.search(r"\[object", clean, re.I):
+        if not clean or re.search(r"\[object", clean, re.I) or NETFLIX_PASSWORD_RESET_BLOCK_PATTERN.search(clean):
             continue
         if clean not in unique_links:
             unique_links.append(clean)
@@ -477,13 +488,22 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
                 return u
     else:
         for u in unique_links:
-            if re.search(r"verify|signin|sign-in|login|code|approve|accountaccess", u, re.I) and not re.search(r"URL_ACCOUNT_PASSWORD_CHANGE", u, re.I):
+            if re.search(r"verify|signin|sign-in|login|code|approve|accountaccess", u, re.I) and not re.search(r"URL_ACCOUNT_PASSWORD_CHANGE|password|reset", u, re.I):
                 return u
 
-    return unique_links[0]
+    for u in unique_links:
+        if not re.search(r"password|reset", u, re.I):
+            return u
+
+    return ""
 
 
 def is_allowed_message(subject: str, body: str, full_content: str, code: str, link: str) -> bool:
+    if re.search(r"netflix", full_content, re.I) and (
+        NETFLIX_PASSWORD_RESET_BLOCK_PATTERN.search(full_content)
+        or (link and NETFLIX_PASSWORD_RESET_BLOCK_PATTERN.search(link))
+    ):
+        return False
     if NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(full_content):
         return False
     if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
@@ -655,7 +675,7 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
                 changed = True
                 continue
 
-            if any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
+            if NETFLIX_PASSWORD_RESET_BLOCK_PATTERN.search(full_check_blob) or any(p.search(full_check_blob) for p in BLOCKED_PATTERNS):
                 with STATE_LOCK:
                     sent_ids.add(msg_uid)
                 changed = True
