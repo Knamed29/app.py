@@ -540,7 +540,7 @@ def is_allowed_message(subject: str, body: str, full_content: str, code: str, li
     return False
 
 
-def send_telegram(chat_id: str, text: str) -> bool:
+def send_telegram(chat_id: str, text: str, max_retries: int = 3) -> bool:
     if not chat_id or not BOT_TOKEN:
         return False
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
@@ -550,13 +550,19 @@ def send_telegram(chat_id: str, text: str) -> bool:
         "disable_web_page_preview": True
     }).encode("utf-8")
 
-    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return 200 <= resp.status < 300
-    except Exception as e:
-        log(f"فشل الإرسال إلى {chat_id}: {e}")
-        return False
+    for attempt in range(1, max_retries + 1):
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                if 200 <= resp.status < 300:
+                    return True
+        except Exception as e:
+            if attempt < max_retries:
+                time.sleep(1.0 * attempt)
+                continue
+            log(f"فشل الإرسال إلى {chat_id}: {e}")
+            return False
+    return False
 
 
 def process_disney_account(host: str, port: int, user: str, password: str, sent_ids: set, recent_codes: dict, sent_messages: dict) -> bool:
