@@ -39,8 +39,8 @@ EXTRA_MAIL_ACCOUNTS = os.getenv("EXTRA_MAIL_ACCOUNTS", "")
 EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
-CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "12"))
-DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "3"))
+CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "10"))
+DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "5"))
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
 STATE_FILE = "sent_messages.json"
@@ -73,9 +73,6 @@ NEW_LOGIN_DEVICE_BLOCK_PATTERN = re.compile(
     r"(?:"
     r"new\s+login\s+to\s+disney\+|noticed\s+a\s+new\s+login\s+to\s+disney\+|"
     r"a\s+new\s+device\s+is\s+using\s+your\s+account|new\s+device\s+signed\s+in|"
-    r"using\s+a\s+new\s+device\s+to\s+sign\s+in|new\s+device\s+to\s+sign\s+in|"
-    r"استخدام\s+جهاز\s+جديد\s+لتسجيل\s+الدخول|"
-    r"URL_ACCOUNT_PASSWORD_CHANGE|"
     r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|"
     r"un\s+nuovo\s+dispositivo\s+(?:sta|stanno)\s+usando\s+il\s+tuo\s+account|nuovo\s+dispositivo|"
     r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|un\s+dispositivo\s+nuevo\s+est[aá]\s+usando\s+tu\s+cuenta"
@@ -123,7 +120,7 @@ ALLOWED_PATTERNS = [
     re.compile(r"introdu\s+acest\s+cod\s+pentru\s+a\s+te\s+conecta|zadejte\s+tento\s+k[oó]d\s+pro\s+p[rř]ihl[aá][sš]en[ií]|[ií]rja\s+be\s+ezt\s+a\s+k[oó]dot\s+a\s+bejelentkez[eé]shez|εισάγετε\s+αυτόν\s+τον\s+κωδικό\s+για\s+να\s+συνδεθείτε|cod\s+de\s+conectare|cod\s+temporar|locuin[tț][aă]|p[rř]ihlašovac[ií]\s+k[oó]d|do[cč]asn[yý]\s+k[oó]d|dom[aá]cnost|confirmat[aă]|potvrzena|meger[oő]s[ií]tve|επιβεβαιώθηκε", re.I),
     re.compile(r"bejelentkez[eé]si\s+k[oó]d|ideiglenes\s+k[oó]d|h[aá]ztart[aá]s|κωδικός\s+σύνδεσης|προσωρινός\s+κωδικός|νοικοκυριό", re.I),
     re.compile(r"masukkan\s+kode\s+ini\s+untuk\s+masuk|nh[aậ]p\s+m[aã]\s+n[àa]y\s+[đd][ểe]\s+[đd][aă]ng\s+nh[aậ]p|ป้อนรหัสนี้เพื่อเข้าสู่ระบบ|kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน|dikonfirmasi|x[aá]c\s+nh[aậ]n|ยืนยันแล้ว", re.I),
-    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول|تأكيد|تاكيد", re.I),
+    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول|تأكيد|تاكيد", re.I),
     re.compile(r"введите\s+этот\s+код,\s+чтобы\s+войти|введіть\s+цей\s+код,\s+щоб\s+увійти|код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство|подтверждено|підтверджено", re.I),
     re.compile(r"ログインするにはこのコードを入力してください|로그인하려면\s*이\s*코드를\s*입력하세요|输入此代码即可登录|輸入此代碼即可登入|ログインコード|一時コード|世帯|로그인\s*코드|임시\s*코드|가구|登录代码|臨時代碼|临时代码|同住家庭|確認されました|완료되었습니다|已确认|已確認", re.I),
 ]
@@ -267,10 +264,8 @@ def decode_mime_words(s: str) -> str:
 
 
 def decode_part_payload(part) -> str:
-    was_decoded_by_email = True
     payload = part.get_payload(decode=True)
     if payload is None:
-        was_decoded_by_email = False
         raw = part.get_payload()
         if isinstance(raw, str):
             cte = str(part.get("Content-Transfer-Encoding") or "").lower()
@@ -292,7 +287,7 @@ def decode_part_payload(part) -> str:
     except LookupError:
         text = payload.decode("utf-8", errors="replace")
 
-    if not was_decoded_by_email and "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
+    if "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
         try:
             qp_decoded = quopri.decodestring(text.encode("utf-8", errors="replace")).decode(charset, errors="replace")
             if qp_decoded:
@@ -302,7 +297,7 @@ def decode_part_payload(part) -> str:
     return text
 
 
-def extract_bodies(msg, include_html: bool = True) -> tuple[str, str]:
+def extract_bodies(msg) -> tuple[str, str]:
     plain_parts = []
     html_parts = []
 
@@ -311,8 +306,6 @@ def extract_bodies(msg, include_html: bool = True) -> tuple[str, str]:
             ctype = (part.get_content_type() or "").lower()
             disp = str(part.get("Content-Disposition") or "").lower()
             if "attachment" in disp or ctype.startswith("image/"):
-                continue
-            if not include_html and ctype == "text/html":
                 continue
             text = decode_part_payload(part)
             if not text:
@@ -324,7 +317,7 @@ def extract_bodies(msg, include_html: bool = True) -> tuple[str, str]:
                 html_parts.append(text)
     else:
         ctype = (msg.get_content_type() or "").lower()
-        if not ctype.startswith("image/") and (include_html or ctype != "text/html"):
+        if not ctype.startswith("image/"):
             text = decode_part_payload(msg)
             if text:
                 if ctype == "text/html":
@@ -415,14 +408,9 @@ def extract_disney_code(subject: str, body: str, html_body: str, forbidden_nums:
         return code
 
     no_urls_body = re.sub(r"[\xa0\u200b\u200c\u200d]+", " ", html_lib.unescape(re.sub(r"https?://\S+", " ", body or "")))
-    for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", normalize_digits(no_urls_body)):
-        cand = m.group(1)
-        if cand not in INVALID_CODE_YEARS and cand not in forbidden_nums:
-            return cand
-
-    if html_body:
-        stripped_html = clean_html_for_code(html_body)
-        for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", normalize_digits(stripped_html)):
+    stripped_html = clean_html_for_code(html_body or "")
+    for source in (normalize_digits(no_urls_body), normalize_digits(stripped_html)):
+        for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", source):
             cand = m.group(1)
             if cand not in INVALID_CODE_YEARS and cand not in forbidden_nums:
                 return cand
@@ -447,19 +435,34 @@ def extract_account_email(headers_text: str, subject: str, body: str, html_body:
     return all_emails[0] if all_emails else "غير معروف"
 
 
+def normalize_link_text(content: str) -> str:
+    text = html_lib.unescape(content or "")
+    text = text.replace("\ufffd", "")
+    # إصلاح فواصل الأسطر الناعمة (soft line breaks) وترميز =3D داخل الروابط
+    text = re.sub(r"=\r?\n", "", text)
+    text = re.sub(r"=3D", "=", text, flags=re.I)
+    return text
+
+
+def clean_netflix_url(link: str) -> str:
+    clean = re.sub(r"[.,;]+$", "", (link or "").strip())
+    clean = re.sub(r"^https?://", "https://", clean, flags=re.I)
+    # الحفاظ على معامل g= كاملاً وصحيحاً
+    clean = re.sub(r"&g(?=[^=&\s]+)", "&g=", clean, flags=re.I)
+    clean = re.sub(r"&g==+", "&g=", clean, flags=re.I)
+    return clean
+
+
 def extract_netflix_link(full_content: str, is_household: bool) -> str:
-    unescaped_content = html_lib.unescape(full_content or "")
-    unescaped_content = unescaped_content.replace("\ufffd", "")
+    normalized_content = normalize_link_text(full_content)
     raw_links = re.findall(
         r"https?://(?:[\w-]+\.)?netflix\.com/[^\s<>\")\]'\ufffd]+",
-        unescaped_content,
+        normalized_content,
         re.I,
     )
     unique_links = []
     for link in raw_links:
-        clean = re.sub(r"[.,;]+$", "", link).strip()
-        clean = re.sub(r"^https?://", "https://", clean, flags=re.I)
-        clean = re.sub(r"&g(?=[^=&\s]+)", "&g=", clean, flags=re.I)
+        clean = clean_netflix_url(link)
         if not clean or re.search(r"\[object", clean, re.I):
             continue
         if clean not in unique_links:
@@ -468,24 +471,27 @@ def extract_netflix_link(full_content: str, is_household: bool) -> str:
     if not unique_links:
         return ""
 
-    if is_household:
-        for u in unique_links:
-            if re.search(r"update-primary-location|household|primary-location", u, re.I) and not re.search(r"password|reset", u, re.I):
-                return u
+    household_links = [
+        u for u in unique_links
+        if re.search(r"update-primary-location|household|primary-location", u, re.I)
+        and not re.search(r"password|reset", u, re.I)
+    ]
+
+    if is_household or household_links:
+        if household_links:
+            return household_links[0]
         for u in unique_links:
             if not re.search(r"password|reset", u, re.I):
                 return u
-    else:
-        for u in unique_links:
-            if re.search(r"verify|signin|sign-in|login|code|approve|accountaccess", u, re.I) and not re.search(r"URL_ACCOUNT_PASSWORD_CHANGE", u, re.I):
-                return u
+
+    for u in unique_links:
+        if re.search(r"password|reset|verify|signin|sign-in|login|code|approve|accountaccess", u, re.I):
+            return u
 
     return unique_links[0]
 
 
 def is_allowed_message(subject: str, body: str, full_content: str, code: str, link: str) -> bool:
-    if NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(full_content):
-        return False
     if any(p.search(subject) or p.search(body) for p in ALLOWED_PATTERNS):
         return True
     if re.search(r"netflix", full_content, re.I):
@@ -516,13 +522,13 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
 
 def process_disney_account(host: str, port: int, user: str, password: str, sent_ids: set, recent_codes: dict, sent_messages: dict) -> bool:
-    mail = imaplib.IMAP4_SSL(host, port, timeout=12)
+    mail = imaplib.IMAP4_SSL(host, port, timeout=15)
     changed = False
     try:
         mail.login(user, password)
         mail.select("INBOX")
 
-        status, data = mail.search(None, "UNSEEN")
+        status, data = mail.search(None, "ALL")
         if status != "OK" or not data or not data[0]:
             return False
 
@@ -547,13 +553,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
                 decode_mime_words(msg.get("X-Original-To") or ""),
             ])
 
-            if BLOCKED_SENDERS_PATTERN.search(f"{from_addr}\n{headers_blob}\n{subject}"):
-                continue
-
-            if EMAIL_CHANGE_BLOCK_PATTERN.search(subject) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(subject):
-                continue
-
-            body, html_body = extract_bodies(msg, include_html=True)
+            body, html_body = extract_bodies(msg)
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
 
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
@@ -566,15 +566,12 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
             if not DISNEY_PATTERN.search(full_content) or re.search(r"netflix\.com", full_content, re.I):
                 continue
 
-            forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}")
-            code = extract_disney_code(subject, body, "", forbidden_nums)
-            if not code:
-                forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
-                code = extract_disney_code(subject, body, html_body, forbidden_nums)
-
+            forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
+            code = extract_disney_code(subject, body, html_body, forbidden_nums)
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             if not code:
+                log(f"[DISNEY] رسالة مطابقة بدون كود | from={from_addr} | subj={subject} | email={account_email}")
                 continue
 
             with STATE_LOCK:
@@ -644,7 +641,7 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
                 decode_mime_words(msg.get("X-Original-To") or ""),
             ])
 
-            body, html_body = extract_bodies(msg, include_html=True)
+            body, html_body = extract_bodies(msg)
             combined_text = f"{subject}\n{body}"
 
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
