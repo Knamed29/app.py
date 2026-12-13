@@ -264,8 +264,10 @@ def decode_mime_words(s: str) -> str:
 
 
 def decode_part_payload(part) -> str:
+    was_decoded_by_email = True
     payload = part.get_payload(decode=True)
     if payload is None:
+        was_decoded_by_email = False
         raw = part.get_payload()
         if isinstance(raw, str):
             cte = str(part.get("Content-Transfer-Encoding") or "").lower()
@@ -287,7 +289,7 @@ def decode_part_payload(part) -> str:
     except LookupError:
         text = payload.decode("utf-8", errors="replace")
 
-    if "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
+    if not was_decoded_by_email and "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
         try:
             qp_decoded = quopri.decodestring(text.encode("utf-8", errors="replace")).decode(charset, errors="replace")
             if qp_decoded:
@@ -645,116 +647,4 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
             if not is_allowed_message(subject, body, full_content, code, link):
                 continue
 
-            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
-
-            with STATE_LOCK:
-                if is_duplicate_code(account_email, code, recent_codes):
-                    sent_ids.add(msg_uid)
-                    changed = True
-                    continue
-
-            code_line = f"\n🔑 الكود: {code}" if code else ""
-            link_line = f"\n🔗 الرابط:\n{link}" if link else ""
-
-            text = (
-                f"🎬 Netflix\n"
-                f"📧 الإيميل: {account_email}\n"
-                f"📌 {subject}"
-                f"{code_line}"
-                f"{link_line}"
-            )
-
-            sent_group = send_telegram(GROUP_CHAT_ID, text)
-            sent_private = send_telegram(PRIVATE_CHAT_ID, text)
-
-            if sent_group or sent_private:
-                with STATE_LOCK:
-                    sent_ids.add(msg_uid)
-                    record_code(account_email, code, recent_codes)
-                changed = True
-
-        return changed
-    finally:
-        try:
-            mail.logout()
-        except Exception:
-            pass
-
-
-def netflix_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
-    log("بدأ تشغيل حلقة مراقبة أكواد Netflix...")
-    while True:
-        try:
-            any_changed = False
-            for host, port, user, password in get_netflix_accounts():
-                try:
-                    if process_netflix_account(host, port, user, password, sent_ids, recent_codes):
-                        any_changed = True
-                except Exception as e:
-                    log(f"خطأ أثناء فحص حساب Netflix {user}: {e}")
-            if any_changed:
-                with STATE_LOCK:
-                    save_state(sent_ids, recent_codes, sent_messages)
-        except Exception as e:
-            log(f"خطأ أثناء فحص Netflix: {e}")
-        time.sleep(CHECK_INTERVAL_SEC)
-
-
-def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
-    if not (DISNEY_EMAIL_USER and DISNEY_EMAIL_PASS):
-        log("[DISNEY] لم يتم ضبط DISNEY_EMAIL_USER أو DISNEY_EMAIL_PASS.")
-        return
-
-    log(f"[DISNEY] بدأ تشغيل حلقة مراقبة Disney+ السريعة لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
-    while True:
-        try:
-            process_disney_account(
-                DISNEY_IMAP_HOST,
-                DISNEY_IMAP_PORT,
-                DISNEY_EMAIL_USER,
-                DISNEY_EMAIL_PASS,
-                sent_ids,
-                recent_codes,
-                sent_messages,
-            )
-        except Exception as e:
-            log(f"خطأ أثناء فحص حساب Disney+ {DISNEY_EMAIL_USER}: {e}")
-        time.sleep(DISNEY_CHECK_INTERVAL_SEC)
-
-
-class HealthHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.send_header("Content-type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(b"OK")
-
-    def log_message(self, format, *args):
-        return
-
-
-def main():
-    sent_ids, recent_codes, sent_messages = load_state()
-
-    t_netflix = threading.Thread(
-        target=netflix_worker_loop,
-        args=(sent_ids, recent_codes, sent_messages),
-        daemon=True,
-    )
-    t_netflix.start()
-
-    t_disney = threading.Thread(
-        target=disney_worker_loop,
-        args=(sent_ids, recent_codes, sent_messages),
-        daemon=True,
-    )
-    t_disney.start()
-
-    port = int(os.getenv("PORT", "10000"))
-    server = HTTPServer(("0.0.0.0", port), HealthHandler)
-    log(f"خادم المراقبة يعمل على المنفذ {port}...")
-    server.serve_forever()
-
-
-if __name__ == "__main__":
-    main()
+            account_email = extract_account
