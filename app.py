@@ -13,6 +13,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import urllib.request
 
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
 BOT_TOKEN = os.getenv("BOT_TOKEN", "ضع_هنا_TOKEN_البوت").strip()
 GROUP_CHAT_ID = os.getenv("GROUP_CHAT_ID", "-1005853368633").strip()
 PRIVATE_CHAT_ID = os.getenv("PRIVATE_CHAT_ID", "877080296").strip()
@@ -485,7 +490,7 @@ def send_telegram(chat_id: str, text: str) -> bool:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return 200 <= resp.status < 300
     except Exception as e:
-        print(f"فشل الإرسال إلى {chat_id}: {e}")
+        log(f"فشل الإرسال إلى {chat_id}: {e}")
         return False
 
 
@@ -500,7 +505,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
         if status != "OK" or not data or not data[0]:
             return False
 
-        msg_nums = data[0].split()[-5:]
+        msg_nums = data[0].split()[-4:]
 
         for num in msg_nums:
             status, msg_data = mail.fetch(num, "(RFC822)")
@@ -539,7 +544,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             if not code:
-                print(f"[DISNEY] رسالة مطابقة بدون كود | from={from_addr} | subj={subject} | email={account_email}")
+                log(f"[DISNEY] رسالة مطابقة بدون كود | from={from_addr} | subj={subject} | email={account_email}")
                 continue
 
             with STATE_LOCK:
@@ -560,7 +565,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
                 with STATE_LOCK:
                     mark_disney_message_sent(msg_keys, sent_messages)
                     save_state(sent_ids, recent_codes, sent_messages)
-                print(f"[DISNEY] تم إرسال الكود {code} لحساب {account_email}")
+                log(f"[DISNEY] تم إرسال الكود {code} لحساب {account_email}")
                 changed = True
 
         return changed
@@ -670,7 +675,7 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
 
 
 def netflix_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
-    print("بدأ تشغيل حلقة مراقبة أكواد Netflix...")
+    log("بدأ تشغيل حلقة مراقبة أكواد Netflix...")
     while True:
         try:
             any_changed = False
@@ -679,21 +684,21 @@ def netflix_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) 
                     if process_netflix_account(host, port, user, password, sent_ids, recent_codes):
                         any_changed = True
                 except Exception as e:
-                    print(f"خطأ أثناء فحص حساب Netflix {user}: {e}")
+                    log(f"خطأ أثناء فحص حساب Netflix {user}: {e}")
             if any_changed:
                 with STATE_LOCK:
                     save_state(sent_ids, recent_codes, sent_messages)
         except Exception as e:
-            print(f"خطأ أثناء فحص Netflix: {e}")
+            log(f"خطأ أثناء فحص Netflix: {e}")
         time.sleep(CHECK_INTERVAL_SEC)
 
 
 def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
     if not (DISNEY_EMAIL_USER and DISNEY_EMAIL_PASS):
-        print("[DISNEY] لم يتم ضبط DISNEY_EMAIL_USER أو DISNEY_EMAIL_PASS.")
+        log("[DISNEY] لم يتم ضبط DISNEY_EMAIL_USER أو DISNEY_EMAIL_PASS.")
         return
 
-    print(f"بدأ تشغيل حلقة مراقبة Disney+ السريعة لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
+    log(f"[DISNEY] بدأ تشغيل حلقة مراقبة Disney+ السريعة لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
     while True:
         try:
             process_disney_account(
@@ -706,7 +711,7 @@ def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -
                 sent_messages,
             )
         except Exception as e:
-            print(f"خطأ أثناء فحص حساب Disney+ {DISNEY_EMAIL_USER}: {e}")
+            log(f"خطأ أثناء فحص حساب Disney+ {DISNEY_EMAIL_USER}: {e}")
         time.sleep(DISNEY_CHECK_INTERVAL_SEC)
 
 
@@ -740,7 +745,7 @@ def main():
 
     port = int(os.getenv("PORT", "10000"))
     server = HTTPServer(("0.0.0.0", port), HealthHandler)
-    print(f"خادم المراقبة يعمل على المنفذ {port}...")
+    log(f"خادم المراقبة يعمل على المنفذ {port}...")
     server.serve_forever()
 
 
