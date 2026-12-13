@@ -133,7 +133,7 @@ HOUSEHOLD_PATTERN = re.compile(
     re.I,
 )
 
-DISNEY_PATTERN = re.compile(r"disney\s*\+|disneyplus\.com|@disney\.com|@mail\.disneyplus\.com|@mail2\.disneyplus\.com", re.I)
+DISNEY_PATTERN = re.compile(r"disney|disneyplus", re.I)
 
 INVALID_CODE_YEARS = {"2023", "2024", "2025", "2026", "2027", "2028"}
 
@@ -415,7 +415,7 @@ def extract_disney_code(subject: str, body: str, html_body: str, forbidden_nums:
 
     no_urls_body = re.sub(r"[\xa0\u200b\u200c\u200d]+", " ", html_lib.unescape(re.sub(r"https?://\S+", " ", body or "")))
     stripped_html = clean_html_for_code(html_body or "")
-    for source in (normalize_digits(no_urls_body), normalize_digits(stripped_html)):
+    for source in (normalize_digits(subject or ""), normalize_digits(no_urls_body), normalize_digits(stripped_html)):
         for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", source):
             cand = m.group(1)
             if cand not in INVALID_CODE_YEARS and cand not in forbidden_nums:
@@ -538,22 +538,23 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
                 continue
 
-            if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(full_check_blob):
-                continue
-
             full_content = f"{subject}\n{body}\n{html_body}"
             if not DISNEY_PATTERN.search(full_content) or re.search(r"netflix\.com", full_content, re.I):
                 continue
 
             forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
             code = extract_disney_code(subject, body, html_body, forbidden_nums)
+            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
+
             if not code:
+                print(f"[DISNEY TRACE] تخطي بدون كود | from={from_addr} | subj={subject} | email={account_email}")
                 continue
 
-            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
             msg_keys = build_disney_message_keys(user, msg, subject, account_email, code, raw_bytes)
             if is_disney_message_already_sent(msg_keys, sent_messages):
                 continue
+
+            print(f"[DISNEY TRACE] إرسال كود | email={account_email} | subj={subject} | code={code}")
 
             text = (
                 f"🏰 Disney+\n"
@@ -686,7 +687,8 @@ def process_once(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None
 
 def worker_loop():
     sent_ids, recent_codes, sent_messages = load_state()
-    print("بدأ تشغيل حلقة مراقبة أكواد Netflix و Disney+ بشكل مستمر 24/24...")
+    accounts = get_accounts()
+    print(f"بدأ تشغيل حلقة مراقبة Netflix و Disney+ (عدد الحسابات المفعلة: {len(accounts)})...")
     while True:
         try:
             process_once(sent_ids, recent_codes, sent_messages)
