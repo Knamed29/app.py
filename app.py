@@ -34,7 +34,7 @@ EXTRA_MAIL_ACCOUNTS = os.getenv("EXTRA_MAIL_ACCOUNTS", "")
 EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
-CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "15"))
+CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "10"))
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
 STATE_FILE = "sent_messages.json"
@@ -93,38 +93,29 @@ BLOCKED_PATTERNS = [
     NEW_LOGIN_DEVICE_BLOCK_PATTERN,
     re.compile(r"un\s+nouvel\s+appareil\s+utilise\s+votre\s+compte|a\s+new\s+device\s+is\s+using\s+your\s+account", re.I),
     re.compile(r"un\s+nuovo\s+dispositivo\s+(?:sta|stanno)\s+usando\s+il\s+tuo\s+account|nuovo\s+dispositivo", re.I),
-    re.compile(r"confirmation\s*:\s*votre\s+foyer\s+netflix\s+a\s+[ée]t[ée]\s+confirm[ée]", re.I),
-    re.compile(r"your\s+netflix\s+household\s+has\s+been\s+confirmed|تم\s*تأكيد\s*(المنزل|الأسرة|الاسرة)", re.I),
-    re.compile(r"nowy\s+urz[aą]dzenie\s+korzysta\s+z\s+twojego\s+konta|gospodarstwo\s+domowe\s+netflix\s+zosta[lł]o\s+potwierdzone", re.I),
-    re.compile(r"ein\s+neues\s+ger[aä]t\s+verwendet\s+(?:dein|ihr)\s+konto|(?:best[aä]tigung\s*:\s*)?(?:dein|ihr)\s+netflix-haushalt\s+wurde\s+best[aä]tigt", re.I),
-    re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta|se\s+confirm[oó]\s+tu\s+hogar\s+en\s+netflix", re.I),
-    re.compile(r"je\s+netflix-huishouden\s+is\s+bevestigd|ditt\s+netflix-hush[aå]ll\s+har\s+bekr[aä]ftats|din\s+netflix-husstand\s+er\s+bekreftet|din\s+netflix-husstand\s+er\s+bekr[aæ]ftet", re.I),
-    re.compile(r"locuin[tț]a\s+ta\s+netflix\s+a\s+fost\s+confirmat[aă]|dom[aá]cnost\s+netflix\s+byla\s+potvrzena|netflix-h[aá]ztart[aá]sod\s+meger[oő]s[ií]tve|επιβεβαιώθηκε\s+το\s+νοικοκυριό", re.I),
-    re.compile(r"rumah\s+tangga\s+netflix\s+anda\s+telah\s+dikonfirmasi|h[oộ]\s+gia\s+[đd][iì]nh\s+netflix\s+c[uủ]a\s+b[aạ]n\s+[đd][aã]\s+[đd][uư][oợ]c\s+x[aá]c\s+nh[aậ]n|ครัวเรือน\s*netflix\s*ของคุณได้รับการยืนยันแล้ว", re.I),
-    re.compile(r"ваше\s+домохозяйство\s+netflix\s+подтверждено|ваше\s+домогосподарство\s+netflix\s+підтверджено", re.I),
-    re.compile(r"netflix世帯が確認されました|netflix\s*가구\s*확인이\s*완료되었습니다|您的\s*netflix\s*同住家庭已确认|您的\s*netflix\s*同住家庭已確認", re.I),
+    re.compile(r"un\s+nuevo\s+dispositivo\s+est[aá]\s+usando\s+tu\s+cuenta", re.I),
     re.compile(r"\breminder\s*:|\brappel\s*:|\brecordatorio\s*:|\blembrete\s*:|\berinnerung\s*:|\bpromemoria\s*:|\bprzypomnienie\s*:|\bتذكير\s*:", re.I),
 ]
 
 ALLOWED_PATTERNS = [
     re.compile(r"enter\s+this\s+code\s+to\s+sign(?:\s+in)?|sign[\s-]?in\s*(code|link)?|approve\s+sign[\s-]?in|requested\s+a\s+sign[\s-]?in|temporary\s*(code|access)|verification\s*code|login\s*code|one[\s-]?time\s*(code|passcode)", re.I),
-    re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location", re.I),
+    re.compile(r"household|primary[\s-]?location|update[\s-]?primary[\s-]?location|confirmed", re.I),
     re.compile(r"ingresa\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|introduce\s+este\s+c[oó]digo\s+para\s+iniciar\s+sesi[oó]n|c[oó]digo\s+de\s+inicio\s+de\s+sesi[oó]n|c[oó]digo\s+temporal|c[oó]digo\s+de\s+acceso", re.I),
-    re.compile(r"confirma\s+el\s+cambio|cambio\s+de\s+cuenta|cambio\s+en\s+la\s+informaci[oó]n|este\s+c[oó]digo", re.I),
+    re.compile(r"confirma\s+el\s+cambio|cambio\s+de\s+cuenta|cambio\s+en\s+la\s+informaci[oó]n|este\s+c[oó]digo|confirmado", re.I),
     re.compile(r"hogar\s+con\s+netflix|actualizar\s+(la\s+)?ubicaci[oó]n\s+principal", re.I),
     re.compile(r"digite\s+este\s+c[oó]digo\s+para\s+entrar|insira\s+este\s+c[oó]digo\s+para\s+entrar|c[oó]digo\s+de\s+acesso|c[oó]digo\s+tempor[aá]rio|resid[eê]ncia\s+netflix|atualizar\s+resid[eê]ncia\s+principal", re.I),
-    re.compile(r"saisissez\s+ce\s+code\s+pour\s+vous\s+connecter|entrez\s+ce\s+code\s+pour\s+vous\s+connecter|code\s+de\s+connexion|code\s+temporaire|foyer|mettre\s+[àa]\s+jour\s+votre\s+foyer|approuver\s+la\s+connexion", re.I),
-    re.compile(r"gib\s+diesen\s+code\s+ein,\s*um\s+dich\s+anzumelden|geben\s+sie\s+diesen\s+code\s+ein,\s*um\s+sich\s+anzumelden|anmeldecode|tempor[aä]rer\s+code|haushalt|prim[aä]ren\s+standort\s+aktualisieren|anmeldung\s+best[aä]tigen", re.I),
-    re.compile(r"inserisci\s+questo\s+codice\s+per\s+accedere|codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico|aggiorna\s+la\s+posizione\s+principale|approva\s+l'accesso", re.I),
-    re.compile(r"oturum\s+a[cç]mak\s+i[cç]in\s+bu\s+kodu\s+girin|oturum\s+a[cç]ma\s+kodu|ge[cç]ici\s+kod|hane|birincil\s+konumu\s+g[uü]ncelle", re.I),
-    re.compile(r"wpisz\s+ten\s+kod,\s*aby\s+si[eę]\s+zalogowa[cć]|wprowad[zź]\s+ten\s+kod|aby\s+si[eę]\s+zalogowa[cć]|kod\s+logowania|kod\s+tymczasowy|gospodarstwo\s+domowe", re.I),
-    re.compile(r"voer\s+deze\s+code\s+in\s+om\s+in\s+te\s+loggen|ange\s+den\s+h[aä]r\s+koden\s+f[oö]r\s+att\s+logga\s+in|angi\s+denne\s+koden\s+for\s+[aå]\s+logge\s+inn|indtast\s+denne\s+kode\s+for\s+at\s+logge\s+ind|inlogcode|tijdelijke\s+code|huishouden|inloggingskode|midlertidig\s+kode|husstand|hush[aå]ll", re.I),
-    re.compile(r"introdu\s+acest\s+cod\s+pentru\s+a\s+te\s+conecta|zadejte\s+tento\s+k[oó]d\s+pro\s+p[rř]ihl[aá][sš]en[ií]|[ií]rja\s+be\s+ezt\s+a\s+k[oó]dot\s+a\s+bejelentkez[eé]shez|εισάγετε\s+αυτόν\s+τον\s+κωδικό\s+για\s+να\s+συνδεθείτε|cod\s+de\s+conectare|cod\s+temporar|locuin[tț][aă]|p[rř]ihlašovac[ií]\s+k[oó]d|do[cč]asn[yý]\s+k[oó]d|dom[aá]cnost", re.I),
+    re.compile(r"saisissez\s+ce\s+code\s+pour\s+vous\s+connecter|entrez\s+ce\s+code\s+pour\s+vous\s+connecter|code\s+de\s+connexion|code\s+temporaire|foyer|mettre\s+[àa]\s+jour\s+votre\s+foyer|approuver\s+la\s+connexion|confirm[ée]", re.I),
+    re.compile(r"gib\s+diesen\s+code\s+ein,\s*um\s+dich\s+anzumelden|geben\s+sie\s+diesen\s+code\s+ein,\s*um\s+sich\s+anzumelden|anmeldecode|tempor[aä]rer\s+code|haushalt|prim[aä]ren\s+standort\s+aktualisieren|anmeldung\s+best[aä]tigen|best[aä]tigt", re.I),
+    re.compile(r"inserisci\s+questo\s+codice\s+per\s+accedere|codice\s+di\s+accesso|codice\s+temporaneo|nucleo\s+domestico|aggiorna\s+la\s+posizione\s+principale|approva\s+l'accesso|confermato", re.I),
+    re.compile(r"oturum\s+a[cç]mak\s+i[cç]in\s+bu\s+kodu\s+girin|oturum\s+a[cç]ma\s+kodu|ge[cç]ici\s+kod|hane|birincil\s+konumu\s+g[uü]ncelle|onayland[iı]", re.I),
+    re.compile(r"wpisz\s+ten\s+kod,\s*aby\s+si[eę]\s+zalogowa[cć]|wprowad[zź]\s+ten\s+kod|aby\s+si[eę]\s+zalogowa[cć]|kod\s+logowania|kod\s+tymczasowy|gospodarstwo\s+domowe|potwierdzone", re.I),
+    re.compile(r"voer\s+deze\s+code\s+in\s+om\s+in\s+te\s+loggen|ange\s+den\s+h[aä]r\s+koden\s+f[oö]r\s+att\s+logga\s+in|angi\s+denne\s+koden\s+for\s+[aå]\s+logge\s+inn|indtast\s+denne\s+kode\s+for\s+at\s+logge\s+ind|inlogcode|tijdelijke\s+code|huishouden|inloggingskode|midlertidig\s+kode|husstand|hush[aå]ll|bevestigd|bekr[aä]ftats|bekreftet|bekr[aæ]ftet", re.I),
+    re.compile(r"introdu\s+acest\s+cod\s+pentru\s+a\s+te\s+conecta|zadejte\s+tento\s+k[oó]d\s+pro\s+p[rř]ihl[aá][sš]en[ií]|[ií]rja\s+be\s+ezt\s+a\s+k[oó]dot\s+a\s+bejelentkez[eé]shez|εισάγετε\s+αυτόν\s+τον\s+κωδικό\s+για\s+να\s+συνδεθείτε|cod\s+de\s+conectare|cod\s+temporar|locuin[tț][aă]|p[rř]ihlašovac[ií]\s+k[oó]d|do[cč]asn[yý]\s+k[oó]d|dom[aá]cnost|confirmat[aă]|potvrzena|meger[oő]s[ií]tve|επιβεβαιώθηκε", re.I),
     re.compile(r"bejelentkez[eé]si\s+k[oó]d|ideiglenes\s+k[oó]d|h[aá]ztart[aá]s|κωδικός\s+σύνδεσης|προσωρινός\s+κωδικός|νοικοκυριό", re.I),
-    re.compile(r"masukkan\s+kode\s+ini\s+untuk\s+masuk|nh[aậ]p\s+m[aã]\s+n[àa]y\s+[đd][ểe]\s+[đd][aă]ng\s+nh[aậ]p|ป้อนรหัสนี้เพื่อเข้าสู่ระบบ|kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน", re.I),
-    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول", re.I),
-    re.compile(r"введите\s+этот\s+код,\s+чтобы\s+войти|введіть\s+цей\s+код,\s+щоб\s+увійти|код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство", re.I),
-    re.compile(r"ログインするにはこのコードを入力してください|로그인하려면\s*이\s*코드를\s*입력하세요|输入此代码即可登录|輸入此代碼即可登入|ログインコード|一時コード|世帯|로그인\s*코드|임시\s*코드|가구|登录代码|臨時代碼|临时代码|同住家庭", re.I),
+    re.compile(r"masukkan\s+kode\s+ini\s+untuk\s+masuk|nh[aậ]p\s+m[aã]\s+n[àa]y\s+[đd][ểe]\s+[đd][aă]ng\s+nh[aậ]p|ป้อนรหัสนี้เพื่อเข้าสู่ระบบ|kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน|dikonfirmasi|x[aá]c\s+nh[aậ]n|ยืนยันแล้ว", re.I),
+    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول|تأكيد|تاكيد", re.I),
+    re.compile(r"введите\s+этот\s+код,\s+чтобы\s+войти|введіть\s+цей\s+код,\s+щоб\s+увійти|код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство|подтверждено|підтверджено", re.I),
+    re.compile(r"ログインするにはこのコードを入力してください|로그인하려면\s*이\s*코드를\s*입력하세요|输入此代码即可登录|輸入此代碼即可登入|ログインコード|一時コード|世帯|로그인\s*코드|임시\s*코드|가구|登录代码|臨時代碼|临时代码|同住家庭|確認されました|완료되었습니다|已确认|已確認", re.I),
 ]
 
 HOUSEHOLD_PATTERN = re.compile(
@@ -492,7 +483,7 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:
             return 200 <= resp.status < 300
     except Exception as e:
         print(f"فشل الإرسال إلى {chat_id}: {e}")
@@ -500,7 +491,7 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
 
 def process_disney_account(host: str, port: int, user: str, password: str, sent_messages: dict) -> bool:
-    mail = imaplib.IMAP4_SSL(host, port)
+    mail = imaplib.IMAP4_SSL(host, port, timeout=6)
     changed = False
     try:
         mail.login(user, password)
@@ -510,7 +501,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
         if status != "OK" or not data or not data[0]:
             return False
 
-        msg_nums = data[0].split()[-10:]
+        msg_nums = data[0].split()[-3:]
 
         for num in msg_nums:
             status, msg_data = mail.fetch(num, "(RFC822)")
@@ -579,7 +570,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
     if mode == "disney":
         return process_disney_account(host, port, user, password, sent_messages)
 
-    mail = imaplib.IMAP4_SSL(host, port)
+    mail = imaplib.IMAP4_SSL(host, port, timeout=10)
     changed = False
     try:
         mail.login(user, password)
