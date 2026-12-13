@@ -501,17 +501,17 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
 
 def process_disney_account(host: str, port: int, user: str, password: str, sent_messages: dict) -> bool:
-    mail = imaplib.IMAP4_SSL(host, port, timeout=6)
+    mail = imaplib.IMAP4_SSL(host, port, timeout=10)
     changed = False
     try:
         mail.login(user, password)
         mail.select("INBOX")
 
-        status, data = mail.search(None, "UNSEEN")
+        status, data = mail.search(None, "ALL")
         if status != "OK" or not data or not data[0]:
             return False
 
-        msg_nums = data[0].split()[-3:]
+        msg_nums = data[0].split()[-5:]
 
         for num in msg_nums:
             status, msg_data = mail.fetch(num, "(BODY.PEEK[])")
