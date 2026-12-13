@@ -34,7 +34,6 @@ EXTRA_MAIL_ACCOUNTS = os.getenv("EXTRA_MAIL_ACCOUNTS", "")
 EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
-# فحص كل 15 ثانية ليصل الإيميل خلال نصف دقيقة
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "15"))
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
@@ -133,7 +132,7 @@ HOUSEHOLD_PATTERN = re.compile(
     re.I,
 )
 
-DISNEY_PATTERN = re.compile(r"disney|disneyplus", re.I)
+DISNEY_PATTERN = re.compile(r"disney\s*\+|disneyplus\.com|@disney\.com|@mail\.disneyplus\.com|@mail2\.disneyplus\.com", re.I)
 
 INVALID_CODE_YEARS = {"2023", "2024", "2025", "2026", "2027", "2028"}
 
@@ -415,7 +414,7 @@ def extract_disney_code(subject: str, body: str, html_body: str, forbidden_nums:
 
     no_urls_body = re.sub(r"[\xa0\u200b\u200c\u200d]+", " ", html_lib.unescape(re.sub(r"https?://\S+", " ", body or "")))
     stripped_html = clean_html_for_code(html_body or "")
-    for source in (normalize_digits(subject or ""), normalize_digits(no_urls_body), normalize_digits(stripped_html)):
+    for source in (normalize_digits(no_urls_body), normalize_digits(stripped_html)):
         for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", source):
             cand = m.group(1)
             if cand not in INVALID_CODE_YEARS and cand not in forbidden_nums:
@@ -493,7 +492,7 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=15) as resp:
             return 200 <= resp.status < 300
     except Exception as e:
         print(f"فشل الإرسال إلى {chat_id}: {e}")
@@ -501,7 +500,7 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
 
 def process_disney_account(host: str, port: int, user: str, password: str, sent_messages: dict) -> bool:
-    mail = imaplib.IMAP4_SSL(host, port, timeout=10)
+    mail = imaplib.IMAP4_SSL(host, port)
     changed = False
     try:
         mail.login(user, password)
@@ -511,10 +510,10 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
         if status != "OK" or not data or not data[0]:
             return False
 
-        msg_nums = data[0].split()[-5:]
+        msg_nums = data[0].split()[-10:]
 
         for num in msg_nums:
-            status, msg_data = mail.fetch(num, "(BODY.PEEK[])")
+            status, msg_data = mail.fetch(num, "(RFC822)")
             if status != "OK" or not msg_data or not msg_data[0]:
                 continue
 
@@ -538,23 +537,22 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
                 continue
 
+            if EMAIL_CHANGE_BLOCK_PATTERN.search(full_check_blob) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(full_check_blob):
+                continue
+
             full_content = f"{subject}\n{body}\n{html_body}"
             if not DISNEY_PATTERN.search(full_content) or re.search(r"netflix\.com", full_content, re.I):
                 continue
 
             forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
             code = extract_disney_code(subject, body, html_body, forbidden_nums)
-            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
-
             if not code:
-                print(f"[DISNEY TRACE] تخطي بدون كود | from={from_addr} | subj={subject} | email={account_email}")
                 continue
 
+            account_email = extract_account_email(headers_blob, subject, body, html_body, user)
             msg_keys = build_disney_message_keys(user, msg, subject, account_email, code, raw_bytes)
             if is_disney_message_already_sent(msg_keys, sent_messages):
                 continue
-
-            print(f"[DISNEY TRACE] إرسال كود | email={account_email} | subj={subject} | code={code}")
 
             text = (
                 f"🏰 Disney+\n"
@@ -581,7 +579,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
     if mode == "disney":
         return process_disney_account(host, port, user, password, sent_messages)
 
-    mail = imaplib.IMAP4_SSL(host, port, timeout=10)
+    mail = imaplib.IMAP4_SSL(host, port)
     changed = False
     try:
         mail.login(user, password)
@@ -591,7 +589,7 @@ def process_account(mode: str, host: str, port: int, user: str, password: str, s
         if status != "OK" or not data or not data[0]:
             return False
 
-        msg_nums = data[0].split()[-8:]
+        msg_nums = data[0].split()[-20:]
 
         for num in msg_nums:
             status, msg_data = mail.fetch(num, "(RFC822)")
@@ -687,8 +685,7 @@ def process_once(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None
 
 def worker_loop():
     sent_ids, recent_codes, sent_messages = load_state()
-    accounts = get_accounts()
-    print(f"بدأ تشغيل حلقة مراقبة Netflix و Disney+ (عدد الحسابات المفعلة: {len(accounts)})...")
+    print("بدأ تشغيل حلقة مراقبة أكواد Netflix و Disney+ بشكل مستمر 24/24...")
     while True:
         try:
             process_once(sent_ids, recent_codes, sent_messages)
