@@ -40,7 +40,7 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "12"))
-DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "2"))
+DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "3"))
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
 STATE_FILE = "sent_messages.json"
@@ -729,7 +729,7 @@ def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -
         log("[DISNEY] لم يتم ضبط DISNEY_EMAIL_USER أو DISNEY_EMAIL_PASS.")
         return
 
-    log(f"[DISNEY] بدأ تشغيل حلقة مراقبة Disney+ السريعة لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
+    log("بدأ تشغيل حلقة مراقبة أكواد Disney+...")
     while True:
         try:
             process_disney_account(
