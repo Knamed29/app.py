@@ -123,7 +123,7 @@ ALLOWED_PATTERNS = [
     re.compile(r"introdu\s+acest\s+cod\s+pentru\s+a\s+te\s+conecta|zadejte\s+tento\s+k[oó]d\s+pro\s+p[rř]ihl[aá][sš]en[ií]|[ií]rja\s+be\s+ezt\s+a\s+k[oó]dot\s+a\s+bejelentkez[eé]shez|εισάγετε\s+αυτόν\s+τον\s+κωδικό\s+για\s+να\s+συνδεθείτε|cod\s+de\s+conectare|cod\s+temporar|locuin[tț][aă]|p[rř]ihlašovac[ií]\s+k[oó]d|do[cč]asn[yý]\s+k[oó]d|dom[aá]cnost|confirmat[aă]|potvrzena|meger[oő]s[ií]tve|επιβεβαιώθηκε", re.I),
     re.compile(r"bejelentkez[eé]si\s+k[oó]d|ideiglenes\s+k[oó]d|h[aá]ztart[aá]s|κωδικός\s+σύνδεσης|προσωρινός\s+κωδικός|νοικοκυριό", re.I),
     re.compile(r"masukkan\s+kode\s+ini\s+untuk\s+masuk|nh[aậ]p\s+m[aã]\s+n[àa]y\s+[đd][ểe]\s+[đd][aă]ng\s+nh[aậ]p|ป้อนรหัสนี้เพื่อเข้าสู่ระบบ|kode\s+(masuk|sementara|verifikasi)|rumah\s+tangga|m[aã]\s+[đd][aă]ng\s+nh[aậ]p|m[aã]\s+t[aạ]m\s+th[oờ]i|รหัสเข้าสู่ระบบ|รหัสชั่วคราว|ครัวเรือน|dikonfirmasi|x[aá]c\s+nh[aậ]n|ยืนยันแล้ว", re.I),
-    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول|تأكيد|تاكيد", re.I),
+    re.compile(r"أدخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|ادخل\s*هذا\s*الرمز\s*لتسجيل\s*الدخول|رمز\s*(الدخول|التحقق|مؤقت)|تسجيل\s*الدخول|المنزل|الأسرة|الاسرة|الموافقة\s*على\s*تسجيل\s*الدخول|تأكيد|تاكيد", re.I),
     re.compile(r"введите\s+этот\s+код,\s+чтобы\s+войти|введіть\s+цей\s+код,\s+щоб\s+увійти|код\s*(входа|подтверждения|доступа)|домохозяйство|код\s+входу|тимчасовий\s+код|домогосподарство|подтверждено|підтверджено", re.I),
     re.compile(r"ログインするにはこのコードを入力してください|로그인하려면\s*이\s*코드를\s*입력하세요|输入此代码即可登录|輸入此代碼即可登入|ログインコード|一時コード|世帯|로그인\s*코드|임시\s*코드|가구|登录代码|臨時代碼|临时代码|同住家庭|確認されました|완료되었습니다|已确认|已確認", re.I),
 ]
@@ -136,6 +136,8 @@ HOUSEHOLD_PATTERN = re.compile(
 DISNEY_PATTERN = re.compile(r"disney\s*\+|disneyplus\.com|@disney\.com|@mail\.disneyplus\.com|@mail2\.disneyplus\.com", re.I)
 
 INVALID_CODE_YEARS = {"2023", "2024", "2025", "2026", "2027", "2028"}
+
+HEADER_FIELDS = "SUBJECT FROM TO REPLY-TO DELIVERED-TO X-FORWARDED-TO X-ORIGINAL-TO MESSAGE-ID"
 
 
 def get_netflix_accounts() -> list[tuple[str, int, str, str]]:
@@ -335,6 +337,48 @@ def extract_bodies(msg, include_html: bool = True) -> tuple[str, str]:
     return "\n".join(plain_parts), "\n".join(html_parts)
 
 
+def extract_headers_blob(msg) -> tuple[str, str, str]:
+    subject = decode_mime_words(msg.get("Subject") or "")
+    from_addr = decode_mime_words(msg.get("From") or "")
+    headers_blob = "\n".join([
+        from_addr,
+        decode_mime_words(msg.get("To") or ""),
+        decode_mime_words(msg.get("Reply-To") or ""),
+        decode_mime_words(msg.get("Delivered-To") or ""),
+        decode_mime_words(msg.get("X-Forwarded-To") or ""),
+        decode_mime_words(msg.get("X-Original-To") or ""),
+    ])
+    return subject, from_addr, headers_blob
+
+
+def peek_header_message(mail, num: bytes):
+    status, hdr_data = mail.fetch(num, f"(BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])")
+    if status != "OK" or not hdr_data:
+        return None
+    raw_hdr = b""
+    for item in hdr_data:
+        if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], bytes):
+            raw_hdr = item[1]
+            break
+    if not raw_hdr:
+        return None
+    return email.message_from_bytes(raw_hdr)
+
+
+def fetch_full_message(mail, num: bytes) -> tuple[bytes | None, object | None]:
+    status, msg_data = mail.fetch(num, "(RFC822)")
+    if status != "OK" or not msg_data:
+        return None, None
+    raw_bytes = b""
+    for item in msg_data:
+        if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], bytes):
+            raw_bytes = item[1]
+            break
+    if not raw_bytes:
+        return None, None
+    return raw_bytes, email.message_from_bytes(raw_bytes)
+
+
 def normalize_digits(text: str) -> str:
     ar_map = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
     return text.translate(ar_map)
@@ -522,6 +566,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
         mail.login(user, password)
         mail.select("INBOX")
 
+        # UNSEEN strictly restricts the search to unread messages in INBOX
         status, data = mail.search(None, "UNSEEN")
         if status != "OK" or not data or not data[0]:
             return False
@@ -529,24 +574,28 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
         msg_nums = data[0].split()[-1:]
 
         for num in msg_nums:
-            status, msg_data = mail.fetch(num, "(RFC822)")
-            if status != "OK" or not msg_data or not msg_data[0]:
+            hdr_msg = peek_header_message(mail, num)
+            if hdr_msg is not None:
+                hdr_mid = (hdr_msg.get("Message-ID") or "").strip()
+                if hdr_mid:
+                    with STATE_LOCK:
+                        if is_disney_message_already_sent([f"disney:{user}:mid:{hdr_mid}"], sent_messages):
+                            continue
+
+                subject, from_addr, headers_blob = extract_headers_blob(hdr_msg)
+                hdr_check = f"{from_addr}\n{headers_blob}\n{subject}"
+                if BLOCKED_SENDERS_PATTERN.search(hdr_check):
+                    continue
+                if EMAIL_CHANGE_BLOCK_PATTERN.search(subject) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(subject):
+                    continue
+                if re.search(r"netflix\.com", hdr_check, re.I):
+                    continue
+
+            raw_bytes, msg = fetch_full_message(mail, num)
+            if not raw_bytes or msg is None:
                 continue
 
-            raw_bytes = msg_data[0][1]
-            msg = email.message_from_bytes(raw_bytes)
-
-            subject = decode_mime_words(msg.get("Subject") or "")
-            from_addr = decode_mime_words(msg.get("From") or "")
-            headers_blob = "\n".join([
-                from_addr,
-                decode_mime_words(msg.get("To") or ""),
-                decode_mime_words(msg.get("Reply-To") or ""),
-                decode_mime_words(msg.get("Delivered-To") or ""),
-                decode_mime_words(msg.get("X-Forwarded-To") or ""),
-                decode_mime_words(msg.get("X-Original-To") or ""),
-            ])
-
+            subject, from_addr, headers_blob = extract_headers_blob(msg)
             if BLOCKED_SENDERS_PATTERN.search(f"{from_addr}\n{headers_blob}\n{subject}"):
                 continue
 
@@ -575,7 +624,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             if not code:
-                log(f"[DISNEY] رسالة مطابقة بدون كود | from={from_addr} | subj={subject} | email={account_email}")
+                log(f"[DISNEY] رسالة غير مقروءة مطابقة بدون كود | from={from_addr} | subj={subject} | email={account_email}")
                 continue
 
             with STATE_LOCK:
@@ -614,6 +663,7 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
         mail.login(user, password)
         mail.select("INBOX")
 
+        # UNSEEN strictly restricts the search to unread messages in INBOX
         status, data = mail.search(None, "UNSEEN")
         if status != "OK" or not data or not data[0]:
             return False
@@ -621,12 +671,25 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
         msg_nums = data[0].split()[-20:]
 
         for num in msg_nums:
-            status, msg_data = mail.fetch(num, "(RFC822)")
-            if status != "OK" or not msg_data or not msg_data[0]:
-                continue
+            hdr_msg = peek_header_message(mail, num)
+            if hdr_msg is not None:
+                raw_hdr_uid = (hdr_msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
+                hdr_uid = f"{user}:{raw_hdr_uid}"
+                with STATE_LOCK:
+                    if hdr_uid in sent_ids or raw_hdr_uid in sent_ids:
+                        continue
 
-            raw_bytes = msg_data[0][1]
-            msg = email.message_from_bytes(raw_bytes)
+                subject, from_addr, headers_blob = extract_headers_blob(hdr_msg)
+                hdr_blob = f"{from_addr}\n{headers_blob}\n{subject}"
+                if BLOCKED_SENDERS_PATTERN.search(hdr_blob) or any(p.search(hdr_blob) for p in BLOCKED_PATTERNS):
+                    with STATE_LOCK:
+                        sent_ids.add(hdr_uid)
+                    changed = True
+                    continue
+
+            raw_bytes, msg = fetch_full_message(mail, num)
+            if not raw_bytes or msg is None:
+                continue
 
             raw_uid = (msg.get("Message-ID") or "").strip() or num.decode("utf-8", errors="ignore")
             msg_uid = f"{user}:{raw_uid}"
@@ -634,17 +697,7 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
                 if msg_uid in sent_ids or raw_uid in sent_ids:
                     continue
 
-            subject = decode_mime_words(msg.get("Subject") or "")
-            from_addr = decode_mime_words(msg.get("From") or "")
-            headers_blob = "\n".join([
-                from_addr,
-                decode_mime_words(msg.get("To") or ""),
-                decode_mime_words(msg.get("Reply-To") or ""),
-                decode_mime_words(msg.get("Delivered-To") or ""),
-                decode_mime_words(msg.get("X-Forwarded-To") or ""),
-                decode_mime_words(msg.get("X-Original-To") or ""),
-            ])
-
+            subject, from_addr, headers_blob = extract_headers_blob(msg)
             body, html_body = extract_bodies(msg, include_html=True)
             combined_text = f"{subject}\n{body}"
 
@@ -706,7 +759,7 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
 
 
 def netflix_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -> None:
-    log("بدأ تشغيل حلقة مراقبة أكواد Netflix...")
+    log("بدأ تشغيل حلقة مراقبة أكواد Netflix (الرسائل غير المقروءة فقط)...")
     while True:
         try:
             any_changed = False
@@ -729,7 +782,7 @@ def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -
         log("[DISNEY] لم يتم ضبط DISNEY_EMAIL_USER أو DISNEY_EMAIL_PASS.")
         return
 
-    log(f"[DISNEY] بدأ تشغيل حلقة مراقبة Disney+ السريعة لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
+    log(f"[DISNEY] بدأ تشغيل حلقة مراقبة Disney+ السريعة (الرسائل غير المقروءة فقط) لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
     while True:
         try:
             process_disney_account(
