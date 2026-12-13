@@ -40,7 +40,7 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "12"))
-DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "5"))
+DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "4"))
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
 STATE_FILE = "sent_messages.json"
@@ -299,7 +299,7 @@ def decode_part_payload(part) -> str:
     return text
 
 
-def extract_bodies(msg) -> tuple[str, str]:
+def extract_bodies(msg, include_html: bool = True) -> tuple[str, str]:
     plain_parts = []
     html_parts = []
 
@@ -308,6 +308,8 @@ def extract_bodies(msg) -> tuple[str, str]:
             ctype = (part.get_content_type() or "").lower()
             disp = str(part.get("Content-Disposition") or "").lower()
             if "attachment" in disp or ctype.startswith("image/"):
+                continue
+            if not include_html and ctype == "text/html":
                 continue
             text = decode_part_payload(part)
             if not text:
@@ -319,7 +321,7 @@ def extract_bodies(msg) -> tuple[str, str]:
                 html_parts.append(text)
     else:
         ctype = (msg.get_content_type() or "").lower()
-        if not ctype.startswith("image/"):
+        if not ctype.startswith("image/") and (include_html or ctype != "text/html"):
             text = decode_part_payload(msg)
             if text:
                 if ctype == "text/html":
@@ -410,9 +412,14 @@ def extract_disney_code(subject: str, body: str, html_body: str, forbidden_nums:
         return code
 
     no_urls_body = re.sub(r"[\xa0\u200b\u200c\u200d]+", " ", html_lib.unescape(re.sub(r"https?://\S+", " ", body or "")))
-    stripped_html = clean_html_for_code(html_body or "")
-    for source in (normalize_digits(no_urls_body), normalize_digits(stripped_html)):
-        for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", source):
+    for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", normalize_digits(no_urls_body)):
+        cand = m.group(1)
+        if cand not in INVALID_CODE_YEARS and cand not in forbidden_nums:
+            return cand
+
+    if html_body:
+        stripped_html = clean_html_for_code(html_body)
+        for m in re.finditer(r"(?:^|[^\d])(\d{4,8})(?:[^\d]|$)", normalize_digits(stripped_html)):
             cand = m.group(1)
             if cand not in INVALID_CODE_YEARS and cand not in forbidden_nums:
                 return cand
@@ -510,9 +517,11 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
         mail.login(user, password)
         mail.select("INBOX")
 
-        status, data = mail.search(None, "ALL")
+        status, data = mail.search(None, "UNSEEN")
         if status != "OK" or not data or not data[0]:
-            return False
+            status, data = mail.search(None, "ALL")
+            if status != "OK" or not data or not data[0]:
+                return False
 
         msg_nums = data[0].split()[-1:]
 
@@ -535,7 +544,13 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
                 decode_mime_words(msg.get("X-Original-To") or ""),
             ])
 
-            body, html_body = extract_bodies(msg)
+            if BLOCKED_SENDERS_PATTERN.search(f"{from_addr}\n{headers_blob}\n{subject}"):
+                continue
+
+            if EMAIL_CHANGE_BLOCK_PATTERN.search(subject) or NEW_LOGIN_DEVICE_BLOCK_PATTERN.search(subject):
+                continue
+
+            body, html_body = extract_bodies(msg, include_html=True)
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
 
             if BLOCKED_SENDERS_PATTERN.search(full_check_blob):
@@ -548,8 +563,12 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
             if not DISNEY_PATTERN.search(full_content) or re.search(r"netflix\.com", full_content, re.I):
                 continue
 
-            forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
-            code = extract_disney_code(subject, body, html_body, forbidden_nums)
+            forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}")
+            code = extract_disney_code(subject, body, "", forbidden_nums)
+            if not code:
+                forbidden_nums = collect_email_number_tokens(f"{headers_blob}\n{subject}\n{body}\n{html_body}")
+                code = extract_disney_code(subject, body, html_body, forbidden_nums)
+
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             if not code:
@@ -623,7 +642,7 @@ def process_netflix_account(host: str, port: int, user: str, password: str, sent
                 decode_mime_words(msg.get("X-Original-To") or ""),
             ])
 
-            body, html_body = extract_bodies(msg)
+            body, html_body = extract_bodies(msg, include_html=True)
             combined_text = f"{subject}\n{body}"
 
             full_check_blob = f"{from_addr}\n{headers_blob}\n{subject}\n{body}\n{html_body}"
@@ -707,7 +726,7 @@ def disney_worker_loop(sent_ids: set, recent_codes: dict, sent_messages: dict) -
         log("[DISNEY] لم يتم ضبط DISNEY_EMAIL_USER أو DISNEY_EMAIL_PASS.")
         return
 
-    log(f"[DISNEY] بدأ تشغيل حلقة مراقبة Disney+ لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
+    log(f"[DISNEY] بدأ تشغيل حلقة مراقبة Disney+ السريعة لحساب {DISNEY_EMAIL_USER} كل {DISNEY_CHECK_INTERVAL_SEC} ثوانٍ...")
     while True:
         try:
             process_disney_account(
