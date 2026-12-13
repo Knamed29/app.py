@@ -40,7 +40,7 @@ EXTRA_IMAP_HOST = os.getenv("EXTRA_IMAP_HOST", "outlook.office365.com").strip()
 EXTRA_IMAP_PORT = int(os.getenv("EXTRA_IMAP_PORT", "993"))
 
 CHECK_INTERVAL_SEC = int(os.getenv("CHECK_INTERVAL_SEC", "10"))
-DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "12"))
+DISNEY_CHECK_INTERVAL_SEC = int(os.getenv("DISNEY_CHECK_INTERVAL_SEC", "5"))
 CODE_COOLDOWN_SEC = int(os.getenv("CODE_COOLDOWN_SEC", "0"))
 MESSAGE_TTL_SEC = int(os.getenv("MESSAGE_TTL_SEC", "86400"))
 STATE_FILE = "sent_messages.json"
@@ -502,7 +502,7 @@ def send_telegram(chat_id: str, text: str) -> bool:
 
 
 def process_disney_account(host: str, port: int, user: str, password: str, sent_ids: set, recent_codes: dict, sent_messages: dict) -> bool:
-    mail = imaplib.IMAP4_SSL(host, port, timeout=20)
+    mail = imaplib.IMAP4_SSL(host, port, timeout=15)
     changed = False
     try:
         mail.login(user, password)
@@ -512,7 +512,7 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
         if status != "OK" or not data or not data[0]:
             return False
 
-        msg_nums = data[0].split()[-3:]
+        msg_nums = data[0].split()[-1:]
 
         for num in msg_nums:
             status, msg_data = mail.fetch(num, "(RFC822)")
