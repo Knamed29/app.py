@@ -575,7 +575,6 @@ def process_disney_account(host: str, port: int, user: str, password: str, sent_
             account_email = extract_account_email(headers_blob, subject, body, html_body, user)
 
             if not code:
-                log(f"[DISNEY] رسالة مطابقة بدون كود | from={from_addr} | subj={subject} | email={account_email}")
                 continue
 
             with STATE_LOCK:
